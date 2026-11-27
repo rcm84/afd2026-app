@@ -15,6 +15,9 @@ export default function RegistrationPage() {
   const [provinceName, setProvinceName] = useState('');
   const [municipioName, setMunicipioName] = useState('');
   const [localidadName, setLocalidadName] = useState('');
+  const [hospedaje, setHospedaje] = useState('');
+  const [iglesiaLocal, setIglesiaLocal] = useState('');
+  const [raifdRef, setRaifdRef] = useState('');
   const [geo, setGeo] = useState<GeoProvince[]>([]);
   const [geoError, setGeoError] = useState('');
 
@@ -65,6 +68,12 @@ export default function RegistrationPage() {
     return list;
   }, [municipalities, municipioName]);
 
+  const originHint = raifdRef.trim()
+    ? 'Origen: RAIFD'
+    : iglesiaLocal.trim()
+      ? 'Origen: Iglesia local'
+      : 'Origen: General (automático si iglesia y RAIFD van vacíos)';
+
   async function onSubmit(e) {
     e.preventDefault();
     if (!cfg.value) return;
@@ -86,16 +95,12 @@ export default function RegistrationPage() {
       setStatus('El carnet de identidad debe tener exactamente 11 dígitos.');
       return;
     }
-    if (!provinceName) {
-      setStatus('Selecciona la provincia.');
+    if (!provinceName || !municipioName || !localidadName) {
+      setStatus('Completa provincia, municipio y localidad.');
       return;
     }
-    if (!municipioName) {
-      setStatus('Selecciona el municipio.');
-      return;
-    }
-    if (!localidadName) {
-      setStatus('Selecciona la localidad.');
+    if (!hospedaje) {
+      setStatus('Selecciona una opción de hospedaje.');
       return;
     }
     if (!type) {
@@ -106,9 +111,7 @@ export default function RegistrationPage() {
     setBusy(true);
     setStatus('');
     try {
-      if (owner()) {
-        throw Error('Cierra la sesión de equipo antes de preinscribirte en este teléfono.');
-      }
+      if (owner()) throw Error('Cierra la sesión de equipo antes de preinscribirte en este teléfono.');
       const {data: s, error: se} = await sb.auth.getSession();
       if (se) throw se;
       if (s.session && !s.session.user.is_anonymous) {
@@ -128,6 +131,9 @@ export default function RegistrationPage() {
         p_localidad: localidadName,
         p_requested_type: type,
         p_consent_version: cfg.value.ev.privacy_version,
+        p_hospedaje: hospedaje,
+        p_iglesia_local: iglesiaLocal.trim(),
+        p_raifd_ref: raifdRef.trim(),
       });
       if (error) throw error;
       go('/mi-pase');
@@ -141,7 +147,7 @@ export default function RegistrationPage() {
   return (
     <main className="page page-narrow">
       <Heading title="Preinscripción">
-        Todos los que se inscriben son participantes. El rol define tu manilla.
+        Todos los que se inscriben son participantes. El VIP se gestiona solo en la comisión de inscripción.
       </Heading>
       {cfg.error && <p role="alert">{cfg.error}</p>}
       {geoError && <p role="alert">{geoError}</p>}
@@ -202,9 +208,7 @@ export default function RegistrationPage() {
                   setLocalidadName('');
                 }}
               >
-                <option value="">
-                  {provinceName ? 'Selecciona municipio' : 'Primero elige provincia'}
-                </option>
+                <option value="">{provinceName ? 'Selecciona municipio' : 'Primero elige provincia'}</option>
                 {municipalities.map((m) => (
                   <option key={m.n} value={m.n}>
                     {m.n}
@@ -214,14 +218,8 @@ export default function RegistrationPage() {
             </label>
             <label>
               Localidad
-              <select
-                required
-                value={localidadName}
-                onChange={(ev) => setLocalidadName(ev.target.value)}
-              >
-                <option value="">
-                  {municipioName ? 'Selecciona localidad' : 'Primero elige municipio'}
-                </option>
+              <select required value={localidadName} onChange={(ev) => setLocalidadName(ev.target.value)}>
+                <option value="">{municipioName ? 'Selecciona localidad' : 'Primero elige municipio'}</option>
                 {localities.map((name) => (
                   <option key={name} value={name}>
                     {name}
@@ -229,6 +227,34 @@ export default function RegistrationPage() {
                 ))}
               </select>
             </label>
+            <label>
+              Hospedaje
+              <select required value={hospedaje} onChange={(ev) => setHospedaje(ev.target.value)}>
+                <option value="">Selecciona una opción</option>
+                <option value="tengo">Tengo hospedaje</option>
+                <option value="necesito">Necesito hospedaje</option>
+                <option value="pago">Quiero hospedaje pago</option>
+              </select>
+            </label>
+            <label>
+              Iglesia local (opcional)
+              <input
+                value={iglesiaLocal}
+                onChange={(ev) => setIglesiaLocal(ev.target.value)}
+                maxLength={150}
+                placeholder="Nombre de la iglesia local"
+              />
+            </label>
+            <label>
+              RAIFD (opcional)
+              <input
+                value={raifdRef}
+                onChange={(ev) => setRaifdRef(ev.target.value)}
+                maxLength={150}
+                placeholder="Referencia RAIFD — se validará en comisión"
+              />
+            </label>
+            <p className="muted">{originHint}</p>
             <label>
               Rol ministerial
               <select required name="type" defaultValue="">
