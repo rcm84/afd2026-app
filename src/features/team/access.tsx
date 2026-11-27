@@ -26,7 +26,7 @@ export async function teamAccess(){
  }
  const scopes=new Set(commissions.map(c=>c.scope));
  const booksAdmin=coordinator||scopes.has('books_admin');
- const booksSell=coordinator||scopes.has('books_sell')||scopes.has('books_admin');
+ const booksSell=coordinator||scopes.has('books_sell');
  const booksOnly=!coordinator&&(scopes.has('books_admin')||scopes.has('books_sell'))&&![...scopes].some(s=>!String(s).startsWith('books'));
  return {eventId:ev.id,userId:u.id,coordinator,role:m.role,commissions,booksAdmin,booksSell,booksOnly};
 }
