@@ -2,7 +2,7 @@ import {Link,Outlet,useLocation} from 'react-router-dom';
 import {staffUser} from '../../lib/sync/checkin';
 import {event,sb} from '../../lib/supabase/client';
 import {useAuthId,useData} from '../../lib/supabase/data';
-export type Scope='lodging'|'registration'|'books'|'books_admin'|'books_sell';
+export type Scope='lodging'|'registration'|'books'|'books_admin'|'books_sell'|'inscription_admin'|'inscription_ops'|'finance_admin'|'finance_ops'|'raifd';
 export async function teamAccess(){
  const [ev,u]=await Promise.all([event(),staffUser()]);
  const {data:m,error}=await sb.from('event_memberships').select('role,active').eq('event_id',ev.id).eq('user_id',u.id).maybeSingle();
@@ -27,17 +27,30 @@ export async function teamAccess(){
  const scopes=new Set(commissions.map(c=>c.scope));
  const booksAdmin=coordinator||scopes.has('books_admin');
  const booksSell=coordinator||scopes.has('books_sell');
- const booksOnly=!coordinator&&(scopes.has('books_admin')||scopes.has('books_sell'))&&![...scopes].some(s=>!String(s).startsWith('books'));
- return {eventId:ev.id,userId:u.id,coordinator,role:m.role,commissions,booksAdmin,booksSell,booksOnly};
+ const inscriptionAdmin=coordinator||scopes.has('inscription_admin');
+ const inscriptionOps=coordinator||scopes.has('inscription_ops');
+ const financeAdmin=coordinator||scopes.has('finance_admin');
+ const financeOps=coordinator||scopes.has('finance_ops');
+ const specialized=new Set(['books_admin','books_sell','inscription_admin','inscription_ops','finance_admin','finance_ops','raifd']);
+ const onlySpecialized=!coordinator&&[...scopes].every(s=>specialized.has(s));
+ return {
+  eventId:ev.id,userId:u.id,coordinator,role:m.role,commissions,
+  booksAdmin,booksSell,inscriptionAdmin,inscriptionOps,financeAdmin,financeOps,
+  booksOnly:!coordinator&&(booksAdmin||booksSell)&&![...scopes].some(s=>!String(s).startsWith('books')),
+  onlySpecialized,
+ };
 }
 export function useTeamAccess(){const id=useAuthId();return useData(id?`team-panels:${id}`:null,teamAccess,{cache:false});}
 export function OnlineTeam(){const id=useAuthId();const {value,error}=useTeamAccess();const path=useLocation().pathname;return id&&value?.userId===id&&!error?<Outlet/>:<main className="page"><p role="status">{error||(!id?'Inicia sesión con tu cuenta de equipo.':'Verificando acceso del equipo…')}</p><Link className="btn btn-secondary" to="/equipo/ingresar" state={{from:path}}>Acceso de equipo</Link></main>;}
 export function PanelLinks(){
  const {value:a,error}=useTeamAccess();
  if(!a||error)return null;
- if(a.booksOnly){
-  return <nav className="nav" aria-label="Paneles operativos"><Link to="/equipo/venta-libros">Venta de libros</Link></nav>;
- }
- const links=[['lodging','/equipo/hospedaje','Hospedaje'],['registration','/equipo/participantes','Participantes']];
- return <nav className="nav" aria-label="Paneles operativos">{links.filter(([scope])=>a.coordinator||a.commissions.some(c=>c.scope===scope)).map(([,p,label])=><Link key={p} to={p}>{label}</Link>)}{(a.booksAdmin||a.booksSell)&&<Link to="/equipo/venta-libros">Venta de libros</Link>}<Link to="/equipo/directorio-comisiones">Directorio de comisiones</Link></nav>;
+ const links=[];
+ if(a.coordinator||a.commissions.some(c=>c.scope==='lodging')) links.push(['/equipo/hospedaje','Hospedaje']);
+ if(a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/inscripcion-comision','Inscripción']);
+ if(a.booksAdmin||a.booksSell) links.push(['/equipo/venta-libros','Venta de libros']);
+ if(a.financeAdmin||a.financeOps) links.push(['/equipo/finanzas','Finanzas']);
+ if(a.coordinator||a.commissions.some(c=>c.scope==='raifd')) links.push(['/equipo/raifd','RAIFD']);
+ if(a.coordinator) links.push(['/equipo/directorio-comisiones','Directorio de comisiones']);
+ return <nav className="nav" aria-label="Paneles operativos">{links.map(([p,label])=><Link key={p} to={p}>{label}</Link>)}</nav>;
 }
