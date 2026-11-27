@@ -20,13 +20,19 @@ export default function RegistrationPage() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${import.meta.env.BASE_URL}cuba-geo.json`)
-      .then((r) => {
-        if (!r.ok) throw new Error('No se pudieron cargar provincias/municipios');
+    const base = import.meta.env.BASE_URL;
+    Promise.all([
+      fetch(`${base}cuba-geo-1.json`).then((r) => {
+        if (!r.ok) throw new Error('No se pudieron cargar provincias (1)');
         return r.json();
-      })
-      .then((data) => {
-        if (active) setGeo(data as GeoProvince[]);
+      }),
+      fetch(`${base}cuba-geo-2.json`).then((r) => {
+        if (!r.ok) throw new Error('No se pudieron cargar provincias (2)');
+        return r.json();
+      }),
+    ])
+      .then(([a, b]) => {
+        if (active) setGeo([...(a as GeoProvince[]), ...(b as GeoProvince[])]);
       })
       .catch((e) => {
         if (active) setGeoError(msg(e));
