@@ -16,6 +16,7 @@ import {OnlineTeam} from '../features/team/access';
 import {DirectoryPanel} from '../features/team/Directories';
 import {TeamCommissions} from '../features/team/TeamCommissions';
 import {TeamParticipants} from '../features/team/TeamParticipants';
+import BookSales from '../features/team/BookSales';
 function LocalTeam(){return owner()?<Outlet/>:<Navigate to="/equipo/ingresar" replace/>;}
 function Coordinator(){const d=useData(owner()?`coordinator:${owner()}`:null,async()=>{const [ev,u]=await Promise.all([event(),staffUser()]);const {data,error}=await sb.from('event_memberships').select('role,active').eq('event_id',ev.id).eq('user_id',u.id).maybeSingle();if(error)throw error;return data?.role==='coordinator'&&data.active;},{cache:false});return d.value===true&&!d.error?<Outlet/>:<main className="page"><p role="status">{d.error||(d.value===false?'Solo coordinación.':'Verificando acceso…')}</p><Link className="btn btn-secondary" to="/equipo">Volver al equipo</Link></main>;}
 export default function App(){const loc=useLocation();useEffect(()=>{window.scrollTo(0,0);},[loc.pathname]);return <Routes>
@@ -29,6 +30,7 @@ export default function App(){const loc=useLocation();useEffect(()=>{window.scro
    <Route path="/equipo" element={<Team/>}/><Route path="/equipo/sincronizacion" element={<SyncStatus/>}/>
    <Route element={<OnlineTeam/>}>
     <Route path="/equipo/hospedaje" element={<DirectoryPanel key="lodging" kind="lodging"/>}/>
+    <Route path="/equipo/venta-libros" element={<BookSales/>}/>
     <Route path="/equipo/directorio-comisiones" element={<TeamCommissions/>}/>
     <Route path="/equipo/participantes" element={<TeamParticipants/>}/>
     <Route element={<Coordinator/>}>
