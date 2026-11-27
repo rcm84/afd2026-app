@@ -227,15 +227,39 @@ export default function RegistrationPage() {
                 ))}
               </select>
             </label>
-            <label>
-              Hospedaje
-              <select required value={hospedaje} onChange={(ev) => setHospedaje(ev.target.value)}>
-                <option value="">Selecciona una opción</option>
-                <option value="tengo">Tengo hospedaje</option>
-                <option value="necesito">Necesito hospedaje</option>
-                <option value="pago">Quiero hospedaje pago</option>
-              </select>
-            </label>
+            <fieldset className="stack" style={{border: '1px solid var(--borde-suave)', borderRadius: 12, padding: 14}}>
+              <legend style={{fontWeight: 650}}>Hospedaje</legend>
+              <label className="check-label">
+                <input
+                  type="radio"
+                  name="hospedaje"
+                  required
+                  checked={hospedaje === 'tengo'}
+                  onChange={() => setHospedaje('tengo')}
+                />
+                Tengo hospedaje
+              </label>
+              <label className="check-label">
+                <input
+                  type="radio"
+                  name="hospedaje"
+                  required
+                  checked={hospedaje === 'necesito'}
+                  onChange={() => setHospedaje('necesito')}
+                />
+                Necesito hospedaje
+              </label>
+              <label className="check-label">
+                <input
+                  type="radio"
+                  name="hospedaje"
+                  required
+                  checked={hospedaje === 'pago'}
+                  onChange={() => setHospedaje('pago')}
+                />
+                Quiero hospedaje pago
+              </label>
+            </fieldset>
             <label>
               Iglesia local (opcional)
               <input
