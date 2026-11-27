@@ -53,17 +53,90 @@ export default function RegistrationPage() {
     return {ev, types: data};
   });
 
-  const municipalities = useMemo(
-    () => geo.find((x) => x.n === provinceName)?.m ?? [],
-    [geo, provinceName],
-  );
+  const municipalities = useMemo(() => {
+    if (!provinceName) return [];
+    return geo.find((x) => x.n === provinceName)?.m ?? [];
+  }, [geo, provinceName]);
 
   const localities = useMemo(() => {
+    if (!municipioName) return [];
     const list = municipalities.find((x) => x.n === municipioName)?.l ?? [];
-    // Si el dataset no trae localidades para ese municipio, ofrecer el propio municipio
-    if (municipioName && list.length === 0) return [municipioName];
+    if (list.length === 0) return [municipioName];
     return list;
   }, [municipalities, municipioName]);
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    if (!cfg.value) return;
+    const f = new FormData(e.currentTarget);
+    const name = String(f.get('name') || '').trim();
+    const cobertura = String(f.get('cobertura') || '').trim();
+    const carnet = String(f.get('carnet') || '').replace(/\D/g, '');
+    const type = String(f.get('type') || '');
+
+    if (!name || name.length < 2) {
+      setStatus('Escribe nombre y apellidos.');
+      return;
+    }
+    if (!cobertura) {
+      setStatus('Escribe la cobertura.');
+      return;
+    }
+    if (carnet.length !== 11) {
+      setStatus('El carnet de identidad debe tener exactamente 11 dígitos.');
+      return;
+    }
+    if (!provinceName) {
+      setStatus('Selecciona la provincia.');
+      return;
+    }
+    if (!municipioName) {
+      setStatus('Selecciona el municipio.');
+      return;
+    }
+    if (!localidadName) {
+      setStatus('Selecciona la localidad.');
+      return;
+    }
+    if (!type) {
+      setStatus('Selecciona el rol ministerial.');
+      return;
+    }
+
+    setBusy(true);
+    setStatus('');
+    try {
+      if (owner()) {
+        throw Error('Cierra la sesión de equipo antes de preinscribirte en este teléfono.');
+      }
+      const {data: s, error: se} = await sb.auth.getSession();
+      if (se) throw se;
+      if (s.session && !s.session.user.is_anonymous) {
+        throw Error('Cierra la sesión de equipo antes de continuar.');
+      }
+      if (!s.session) {
+        const {error} = await sb.auth.signInAnonymously();
+        if (error) throw error;
+      }
+      const {error} = await sb.rpc('register_participant', {
+        p_event: cfg.value.ev.id,
+        p_name: name,
+        p_cobertura: cobertura,
+        p_carnet: carnet,
+        p_province: provinceName,
+        p_municipio: municipioName,
+        p_localidad: localidadName,
+        p_requested_type: type,
+        p_consent_version: cfg.value.ev.privacy_version,
+      });
+      if (error) throw error;
+      go('/mi-pase');
+    } catch (err) {
+      setStatus(msg(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <main className="page page-narrow">
@@ -75,54 +148,7 @@ export default function RegistrationPage() {
       {cfg.value && !cfg.value.ev.registration_open && <p>La inscripción está cerrada.</p>}
       {cfg.value?.ev.registration_open && (
         <Card>
-          <form
-            className="stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!cfg.value) return;
-              const f = new FormData(e.currentTarget);
-              const carnet = String(f.get('carnet') || '').replace(/\D/g, '');
-              if (carnet.length !== 11) {
-                setStatus('El carnet de identidad debe tener exactamente 11 dígitos.');
-                return;
-              }
-              if (!provinceName || !municipioName || !localidadName) {
-                setStatus('Selecciona provincia, municipio y localidad.');
-                return;
-              }
-              setBusy(true);
-              setStatus('');
-              try {
-                if (owner()) throw Error('Cierra la sesión de equipo antes de preinscribirte en este teléfono.');
-                const {data: s, error: se} = await sb.auth.getSession();
-                if (se) throw se;
-                if (s.session && !s.session.user.is_anonymous) {
-                  throw Error('Cierra la sesión de equipo antes de continuar.');
-                }
-                if (!s.session) {
-                  const {error} = await sb.auth.signInAnonymously();
-                  if (error) throw error;
-                }
-                const {error} = await sb.rpc('register_participant' as any, {
-                  p_event: cfg.value.ev.id,
-                  p_name: String(f.get('name')),
-                  p_cobertura: String(f.get('cobertura')),
-                  p_carnet: carnet,
-                  p_province: provinceName,
-                  p_municipio: municipioName,
-                  p_localidad: localidadName,
-                  p_requested_type: String(f.get('type')),
-                  p_consent_version: cfg.value.ev.privacy_version,
-                } as any);
-                if (error) throw error;
-                go('/mi-pase');
-              } catch (err) {
-                setStatus(msg(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
+          <form className="stack" onSubmit={onSubmit}>
             <label>
               Nombre y apellidos
               <input required name="name" minLength={2} maxLength={150} autoComplete="name" />
@@ -171,13 +197,14 @@ export default function RegistrationPage() {
               <select
                 required
                 value={municipioName}
-                disabled={!provinceName}
                 onChange={(ev) => {
                   setMunicipioName(ev.target.value);
                   setLocalidadName('');
                 }}
               >
-                <option value="">{provinceName ? 'Selecciona municipio' : 'Primero elige provincia'}</option>
+                <option value="">
+                  {provinceName ? 'Selecciona municipio' : 'Primero elige provincia'}
+                </option>
                 {municipalities.map((m) => (
                   <option key={m.n} value={m.n}>
                     {m.n}
@@ -190,15 +217,10 @@ export default function RegistrationPage() {
               <select
                 required
                 value={localidadName}
-                disabled={!municipioName}
                 onChange={(ev) => setLocalidadName(ev.target.value)}
               >
                 <option value="">
-                  {!municipioName
-                    ? 'Primero elige municipio'
-                    : localities.length
-                      ? 'Selecciona localidad'
-                      : 'Sin localidades'}
+                  {municipioName ? 'Selecciona localidad' : 'Primero elige municipio'}
                 </option>
                 {localities.map((name) => (
                   <option key={name} value={name}>
@@ -209,7 +231,10 @@ export default function RegistrationPage() {
             </label>
             <label>
               Rol ministerial
-              <select required name="type">
+              <select required name="type" defaultValue="">
+                <option value="" disabled>
+                  Selecciona rol
+                </option>
                 {cfg.value.types.map((t) => (
                   <option value={t.code} key={t.code}>
                     {t.label}
@@ -223,7 +248,7 @@ export default function RegistrationPage() {
               Acepto el aviso de privacidad.
             </label>
             <button className="btn btn-primary btn-large" disabled={busy || !geo.length}>
-              Preinscribirme
+              {busy ? 'Guardando…' : 'Preinscribirme'}
             </button>
             {status && <p role="alert">{status}</p>}
           </form>
