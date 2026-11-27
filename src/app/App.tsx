@@ -10,7 +10,7 @@ import PassPage from '../features/registration/PassPage';
 import LoginPage from '../features/auth/LoginPage';
 import CheckinPage from '../features/checkin/CheckinPage';
 import {Home,Offline} from '../features/public/DirectoryPages';
-import {Team,Commissions,Commission,SyncStatus} from '../features/commissions/RealTeam';
+import {Team,SyncStatus} from '../features/commissions/RealTeam';
 import {ScheduleEditor,NoticeEditor} from '../features/coordination/RealEditors';
 import {OnlineTeam} from '../features/team/access';
 import {DirectoryPanel} from '../features/team/Directories';
@@ -26,11 +26,9 @@ export default function App(){const loc=useLocation();useEffect(()=>{window.scro
  <Route element={<LocalTeam/>}>
   <Route path="/equipo/puerta" element={<CheckinPage/>}/>
   <Route element={<StaffLayout/>}>
-   <Route path="/equipo" element={<Team/>}/><Route path="/equipo/comisiones" element={<Commissions/>}/><Route path="/equipo/comisiones/:id" element={<Commission key={loc.pathname}/>}/><Route path="/equipo/sincronizacion" element={<SyncStatus/>}/>
+   <Route path="/equipo" element={<Team/>}/><Route path="/equipo/sincronizacion" element={<SyncStatus/>}/>
    <Route element={<OnlineTeam/>}>
     <Route path="/equipo/hospedaje" element={<DirectoryPanel key="lodging" kind="lodging"/>}/>
-    <Route path="/equipo/comida" element={<DirectoryPanel key="food" kind="food"/>}/>
-    <Route path="/equipo/transporte" element={<DirectoryPanel key="transport" kind="transport"/>}/>
     <Route path="/equipo/directorio-comisiones" element={<TeamCommissions/>}/>
     <Route path="/equipo/participantes" element={<TeamParticipants/>}/>
     <Route element={<Coordinator/>}>
