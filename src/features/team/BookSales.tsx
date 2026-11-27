@@ -37,17 +37,16 @@ const dayKey = (iso: string) =>
 
 export default function BookSales() {
   const access = useTeamAccess();
-  const isAdmin = !!access.value?.coordinator;
+  const isAdmin = !!(access.value?.booksAdmin || access.value?.coordinator);
+  const canSell = !!(access.value?.booksSell || access.value?.booksAdmin || access.value?.coordinator);
   const [tab, setTab] = useState<'vender' | 'admin' | 'resumen'>('vender');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Admin form
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('');
 
-  // Sell form
   const [sellBookId, setSellBookId] = useState('');
   const [sellQty, setSellQty] = useState('1');
   const [sellNote, setSellNote] = useState('');
@@ -173,7 +172,7 @@ export default function BookSales() {
 
   async function sell(e) {
     e.preventDefault();
-    if (!data.value) return;
+    if (!data.value || !canSell) return;
     setBusy(true);
     setStatus('');
     try {
@@ -209,16 +208,30 @@ export default function BookSales() {
     );
   }
 
+  if (access.value && !isAdmin && !canSell) {
+    return (
+      <main className="page">
+        <p role="alert">Tu cuenta de equipo no tiene acceso a venta de libros.</p>
+      </main>
+    );
+  }
+
   return (
     <main className="page">
       <Heading title="Venta de libros">
-        Inventario, ventas del día y recaudación. El admin carga libros; el vendedor descuenta al vender.
+        {isAdmin && canSell
+          ? 'Admin e inventario + punto de venta.'
+          : isAdmin
+            ? 'Solo administración de inventario.'
+            : 'Punto de venta: descontar stock y recaudar.'}
       </Heading>
 
       <div className="row mb-4" style={{gap: 8, flexWrap: 'wrap'}}>
-        <button type="button" className="btn btn-secondary" aria-pressed={tab === 'vender'} onClick={() => setTab('vender')}>
-          Vender
-        </button>
+        {canSell && (
+          <button type="button" className="btn btn-secondary" aria-pressed={tab === 'vender'} onClick={() => setTab('vender')}>
+            Vender
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" aria-pressed={tab === 'resumen'} onClick={() => setTab('resumen')}>
           Resumen
         </button>
@@ -253,7 +266,7 @@ export default function BookSales() {
       {status && <p role="status">{status}</p>}
       {data.error && <p role="alert">{data.error}</p>}
 
-      {tab === 'vender' && (
+      {tab === 'vender' && canSell && (
         <Card>
           <h2>Registrar venta</h2>
           <form className="stack" onSubmit={sell}>
@@ -273,14 +286,7 @@ export default function BookSales() {
             </label>
             <label>
               Cantidad
-              <input
-                required
-                type="number"
-                min={1}
-                step={1}
-                value={sellQty}
-                onChange={(e) => setSellQty(e.target.value)}
-              />
+              <input required type="number" min={1} step={1} value={sellQty} onChange={(e) => setSellQty(e.target.value)} />
             </label>
             <label>
               Nota (opcional)
@@ -357,8 +363,7 @@ export default function BookSales() {
           </div>
           {!sales.length && <p>Aún no hay ventas registradas.</p>}
           <p style={{marginTop: 16}}>
-            <strong>Total recaudado:</strong> {money(totals.collected)} · <strong>Hoy:</strong>{' '}
-            {money(todayAmount)}
+            <strong>Total recaudado:</strong> {money(totals.collected)} · <strong>Hoy:</strong> {money(todayAmount)}
           </p>
         </Card>
       )}
@@ -394,8 +399,7 @@ export default function BookSales() {
                     {b.title} {!b.active && <span className="chip">Inactivo</span>}
                   </h3>
                   <p>
-                    Precio {money(Number(b.price))} · Inicial {b.qty_initial} · Vendidos {b.qty_sold} · Quedan{' '}
-                    {left}
+                    Precio {money(Number(b.price))} · Inicial {b.qty_initial} · Vendidos {b.qty_sold} · Quedan {left}
                   </p>
                   <div className="row">
                     <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => restock(b)}>
