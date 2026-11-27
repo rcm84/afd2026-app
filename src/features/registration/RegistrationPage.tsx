@@ -15,7 +15,6 @@ export default function RegistrationPage() {
   const [provinceName, setProvinceName] = useState('');
   const [municipioName, setMunicipioName] = useState('');
   const [localidadName, setLocalidadName] = useState('');
-  const [localidadQuery, setLocalidadQuery] = useState('');
   const [geo, setGeo] = useState<GeoProvince[]>([]);
   const [geoError, setGeoError] = useState('');
 
@@ -58,11 +57,13 @@ export default function RegistrationPage() {
     () => geo.find((x) => x.n === provinceName)?.m ?? [],
     [geo, provinceName],
   );
+
   const localities = useMemo(() => {
     const list = municipalities.find((x) => x.n === municipioName)?.l ?? [];
-    const q = localidadQuery.trim().toLowerCase();
-    return q ? list.filter((name) => name.toLowerCase().includes(q)) : list;
-  }, [municipalities, municipioName, localidadQuery]);
+    // Si el dataset no trae localidades para ese municipio, ofrecer el propio municipio
+    if (municipioName && list.length === 0) return [municipioName];
+    return list;
+  }, [municipalities, municipioName]);
 
   return (
     <main className="page page-narrow">
@@ -155,7 +156,6 @@ export default function RegistrationPage() {
                   setProvinceName(ev.target.value);
                   setMunicipioName('');
                   setLocalidadName('');
-                  setLocalidadQuery('');
                 }}
               >
                 <option value="">{geo.length ? 'Selecciona provincia' : 'Cargando provincias…'}</option>
@@ -175,7 +175,6 @@ export default function RegistrationPage() {
                 onChange={(ev) => {
                   setMunicipioName(ev.target.value);
                   setLocalidadName('');
-                  setLocalidadQuery('');
                 }}
               >
                 <option value="">{provinceName ? 'Selecciona municipio' : 'Primero elige provincia'}</option>
@@ -188,39 +187,25 @@ export default function RegistrationPage() {
             </label>
             <label>
               Localidad
-              <input
-                type="search"
-                value={localidadQuery || localidadName}
+              <select
+                required
+                value={localidadName}
                 disabled={!municipioName}
-                placeholder={municipioName ? 'Busca o elige localidad' : 'Primero elige municipio'}
-                onChange={(ev) => {
-                  setLocalidadQuery(ev.target.value);
-                  setLocalidadName('');
-                }}
-                onFocus={() => {
-                  if (localidadName) setLocalidadQuery(localidadName);
-                }}
-                autoComplete="off"
-              />
-              {municipioName && (
-                <select
-                  required
-                  size={Math.min(8, Math.max(3, localities.length || 3))}
-                  value={localidadName}
-                  onChange={(ev) => {
-                    setLocalidadName(ev.target.value);
-                    setLocalidadQuery(ev.target.value);
-                  }}
-                  style={{marginTop: 8}}
-                >
-                  <option value="">Selecciona localidad</option>
-                  {localities.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              )}
+                onChange={(ev) => setLocalidadName(ev.target.value)}
+              >
+                <option value="">
+                  {!municipioName
+                    ? 'Primero elige municipio'
+                    : localities.length
+                      ? 'Selecciona localidad'
+                      : 'Sin localidades'}
+                </option>
+                {localities.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Rol ministerial
