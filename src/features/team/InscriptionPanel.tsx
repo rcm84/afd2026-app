@@ -1,54 +1,66 @@
 // @ts-nocheck
 import {useMemo, useState} from 'react';
 import {Card, Heading} from '../../shared/ui';
-import {event, msg, sb} from '../../lib/supabase/client';
+import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
+import {activeParticipantRows, countLodgingRequestsIfReady} from './lodgingCounts';
 
 const money = (n) => new Intl.NumberFormat('es-CU', {maximumFractionDigits: 2}).format(Number(n) || 0);
 const hospedajeLabel = {tengo: 'Tengo hospedaje', necesito: 'Necesito hospedaje', pago: 'Quiere pago'};
+const maskedIdentity = (value) => {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits ? `${'•'.repeat(Math.max(0, digits.length - 4))}${digits.slice(-4)}` : '—';
+};
 
 export default function InscriptionPanel() {
   const access = useTeamAccess();
-  const isAdmin = !!(access.value?.inscriptionAdmin || access.value?.coordinator);
-  const isOps = !!(access.value?.inscriptionOps || access.value?.coordinator);
+  const isAdmin = !!access.value?.inscriptionAdmin;
+  const isOps = !!access.value?.inscriptionOps;
+  const canAccess = isAdmin || isOps;
   const [tab, setTab] = useState(isOps ? 'puerta' : 'lista');
   const [q, setQ] = useState('');
   const [filterProvince, setFilterProvince] = useState('');
   const [filterOrigin, setFilterOrigin] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterVip, setFilterVip] = useState('');
+  const [filterHospedaje, setFilterHospedaje] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [prices, setPrices] = useState({local: '', general: '', vip: '', raifd: ''});
 
-  // manual multi-register
-  const [form, setForm] = useState({
-    name: '', cobertura: '', carnet: '', province: '', municipio: '', localidad: '',
-    hospedaje: 'necesito', iglesia_local: '', raifd_ref: '', type: 'miembro',
-  });
-
   const data = useData(
-    access.value ? `inscription:${access.value.eventId}` : null,
+    canAccess ? `inscription:${access.value.eventId}:${isOps ? 'ops' : 'admin'}` : null,
     async () => {
-      const ev = await event();
-      const {data: rows, error} = await sb
-        .from('participants')
-        .select(
-          'id,full_name,cobertura,carnet_identidad,province,municipio,localidad,hospedaje,iglesia_local,raifd_ref,origin_kind,is_vip,confirmation_status,price_category,amount_due,registration_number,qr_token,requested_type,created_at',
-        )
-        .eq('event_id', ev.id)
-        .order('created_at', {ascending: false})
-        .limit(1000);
-      if (error) throw error;
-      const {data: settings} = await sb.from('inscription_settings').select('*').eq('event_id', ev.id).maybeSingle();
-      const {data: types} = await sb.from('participant_types').select('code,label').eq('event_id', ev.id);
-      return {ev, rows: rows || [], settings, types: types || []};
+      if (!canAccess || !access.value) throw Error('Sin acceso a inscripción.');
+      const eventId = access.value.eventId;
+      const rows = [];
+      for (let offset = 0; ; offset += 500) {
+        const {data: page, error} = await sb
+          .from('participants')
+          .select(isOps
+            ? 'id,full_name,cobertura,province,hospedaje,origin_kind,is_vip,confirmation_status,registration_number,created_at,status,carnet_identidad,qr_token'
+            : 'id,full_name,cobertura,province,hospedaje,origin_kind,is_vip,confirmation_status,registration_number,created_at,status')
+          .eq('event_id', eventId)
+          .eq('status', 'active')
+          .order('created_at', {ascending: false})
+          .order('id', {ascending: true})
+          .range(offset, offset + 499);
+        if (error) throw error;
+        rows.push(...(page || []));
+        if (!page || page.length < 500) break;
+      }
+      const {data: settings} = await sb
+        .from('inscription_settings')
+        .select('vip_used,vip_quota,price_local,price_general,price_vip,price_raifd')
+        .eq('event_id', eventId)
+        .maybeSingle();
+      return {ev: {id: eventId}, rows, settings};
     },
     {cache: false},
   );
 
-  const rows = data.value?.rows || [];
+  const rows = useMemo(() => activeParticipantRows(data.value?.rows || []), [data.value?.rows]);
   const settings = data.value?.settings;
 
   const filtered = useMemo(() => {
@@ -59,15 +71,16 @@ export default function InscriptionPanel() {
       if (filterStatus && r.confirmation_status !== filterStatus) return false;
       if (filterVip === 'yes' && !r.is_vip) return false;
       if (filterVip === 'no' && r.is_vip) return false;
+      if (filterHospedaje && r.hospedaje !== filterHospedaje) return false;
       if (!needle) return true;
       return (
         String(r.full_name || '').toLowerCase().includes(needle) ||
-        String(r.carnet_identidad || '').includes(needle) ||
-        String(r.qr_token || '').toLowerCase().includes(needle) ||
+        (isOps && String(r.carnet_identidad || '').includes(needle)) ||
+        (isOps && String(r.qr_token || '').toLowerCase().includes(needle)) ||
         String(r.registration_number || '').includes(needle)
       );
     });
-  }, [rows, q, filterProvince, filterOrigin, filterStatus, filterVip]);
+  }, [rows, q, filterProvince, filterOrigin, filterStatus, filterVip, filterHospedaje, isOps]);
 
   const stats = useMemo(() => {
     const byProvince = {};
@@ -84,6 +97,12 @@ export default function InscriptionPanel() {
     }
     return {byProvince, byCobertura, vip, local, raifd, general, confirmados, total: rows.length};
   }, [rows]);
+
+  const lodgingCounts = useMemo(() => countLodgingRequestsIfReady(rows, {
+    identityAvailable: isOps,
+    loaded: !!data.value,
+    hasError: !!data.error,
+  }), [rows, isOps, data.value, data.error]);
 
   const provinces = useMemo(() => [...new Set(rows.map((r) => r.province).filter(Boolean))].sort(), [rows]);
 
@@ -132,52 +151,17 @@ export default function InscriptionPanel() {
     }
   }
 
-  async function registerMany(e) {
-    e.preventDefault();
-    if (!isOps || !data.value) return;
-    setBusy(true);
-    setStatus('');
-    try {
-      const carnet = form.carnet.replace(/\D/g, '');
-      if (carnet.length !== 11) throw Error('C.I. debe tener 11 dígitos');
-      // Staff registers on behalf: insert row directly then confirm path via RPC needs auth user -
-      // Use insert as staff + optional confirm
-      const origin = form.raifd_ref.trim() ? 'raifd' : form.iglesia_local.trim() ? 'iglesia_local' : 'general';
-      const {data: ins, error} = await sb
-        .from('participants')
-        .insert({
-          event_id: data.value.ev.id,
-          full_name: form.name.trim(),
-          church: form.iglesia_local.trim(),
-          province: form.province.trim(),
-          municipio: form.municipio.trim(),
-          localidad: form.localidad.trim(),
-          cobertura: form.cobertura.trim(),
-          carnet_identidad: carnet,
-          requested_type: form.type,
-          approved_type: form.type,
-          consent_version: data.value.ev.privacy_version,
-          hospedaje: form.hospedaje,
-          iglesia_local: form.iglesia_local.trim(),
-          raifd_ref: form.raifd_ref.trim(),
-          origin_kind: origin,
-          confirmation_status: 'preinscrito',
-          price_category: origin === 'raifd' ? 'raifd' : origin === 'iglesia_local' ? 'local' : 'general',
-        })
-        .select('id,full_name')
-        .single();
-      if (error) throw error;
-      setStatus(`Preinscrito: ${ins.full_name}. Puedes confirmarlo en Puerta.`);
-      setForm({...form, name: '', carnet: '', cobertura: ''});
-      data.refresh();
-    } catch (err) {
-      setStatus(msg(err));
-    } finally {
-      setBusy(false);
-    }
+  if (!access.value) {
+    return (
+      <main className="page">
+        <p role={access.error ? 'alert' : 'status'}>
+          {access.error || 'Verificando permisos de inscripción…'}
+        </p>
+      </main>
+    );
   }
 
-  if (access.value && !isAdmin && !isOps) {
+  if (!canAccess) {
     return (
       <main className="page">
         <p role="alert">Sin acceso a inscripción.</p>
@@ -242,6 +226,34 @@ export default function InscriptionPanel() {
         </Card>
       </div>
 
+      <Card>
+        <div className="stack">
+          <h2>Hospedaje: personas activas únicas</h2>
+          {lodgingCounts ? <>
+            <p className="muted">{lodgingCounts.totalUnique} personas con C.I. válida; se cuentan preinscritos y confirmados sin duplicar por C.I.</p>
+            <div className="row" style={{gap: 16, flexWrap: 'wrap'}}>
+              {Object.entries(lodgingCounts.byPreference).map(([preference, count]) => (
+                <p key={preference}>
+                  <strong>{hospedajeLabel[preference]}:</strong> {count.preinscrito} preinscritos + {count.confirmado} confirmados = {count.total}
+                </p>
+              ))}
+            </div>
+            {lodgingCounts.needsReview > 0 && (
+              <p role="status">{lodgingCounts.needsReview} persona(s) con preferencia ausente o contradictoria requieren revisión manual; no se asignaron a un grupo.</p>
+            )}
+            {lodgingCounts.needsIdentityReview > 0 && (
+              <p role="status">{lodgingCounts.needsIdentityReview} registro(s) sin C.I. válida se excluyeron del conteo para evitar duplicados y requieren revisión manual.</p>
+            )}
+          </> : !isOps ? (
+            <p role="status">Conteo no disponible para este perfil: la consulta omite C.I. deliberadamente y sin ella no se puede deduplicar. No se muestra cero ni se descarga C.I.; queda pendiente una agregación autorizada del backend que devuelva solo totales.</p>
+          ) : data.error ? (
+            <p role="status">No se pudo calcular el conteo de hospedaje; las cifras anteriores no se muestran.</p>
+          ) : (
+            <p role="status">Cargando conteo de hospedaje…</p>
+          )}
+        </div>
+      </Card>
+
       {status && <p role="status">{status}</p>}
       {data.error && <p role="alert">{data.error}</p>}
 
@@ -250,7 +262,7 @@ export default function InscriptionPanel() {
           <div className="stack">
             <label>
               Buscar
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, C.I., QR o número" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={isOps ? 'Nombre, C.I., QR o número' : 'Nombre o número'} />
             </label>
             <div className="row" style={{gap: 8, flexWrap: 'wrap'}}>
               <select value={filterProvince} onChange={(e) => setFilterProvince(e.target.value)}>
@@ -276,6 +288,12 @@ export default function InscriptionPanel() {
                 <option value="">VIP todos</option>
                 <option value="yes">Solo VIP</option>
                 <option value="no">No VIP</option>
+              </select>
+              <select value={filterHospedaje} onChange={(e) => setFilterHospedaje(e.target.value)}>
+                <option value="">Todo hospedaje</option>
+                <option value="necesito">Necesita hospedaje</option>
+                <option value="tengo">Ya tiene hospedaje</option>
+                <option value="pago">Quiere hospedaje pago</option>
               </select>
             </div>
             <div className="table-wrap">
@@ -335,9 +353,8 @@ export default function InscriptionPanel() {
                   {p.is_vip && <span className="chip">VIP</span>}
                 </h3>
                 <p className="muted">
-                  #{p.registration_number} · {p.province} · {p.cobertura} · C.I. {p.carnet_identidad}
+                  #{p.registration_number} · {p.province} · {p.cobertura} · C.I. {maskedIdentity(p.carnet_identidad)}
                 </p>
-                <p className="muted">QR: {String(p.qr_token || '').slice(0, 8)}…</p>
                 {p.confirmation_status !== 'confirmado' && (
                   <div className="row">
                     <button type="button" className="btn btn-primary" disabled={busy} onClick={() => confirmOne(p, false)}>
@@ -357,52 +374,8 @@ export default function InscriptionPanel() {
 
       {tab === 'alta' && isOps && (
         <Card>
-          <h2>Inscribir persona (equipo)</h2>
-          <form className="stack" onSubmit={registerMany}>
-            <label>
-              Nombre
-              <input required value={form.name} onChange={(e) => setForm({...form, name: e.target.value})} />
-            </label>
-            <label>
-              Cobertura
-              <input required value={form.cobertura} onChange={(e) => setForm({...form, cobertura: e.target.value})} />
-            </label>
-            <label>
-              C.I.
-              <input required value={form.carnet} onChange={(e) => setForm({...form, carnet: e.target.value})} maxLength={11} />
-            </label>
-            <label>
-              Provincia
-              <input required value={form.province} onChange={(e) => setForm({...form, province: e.target.value})} />
-            </label>
-            <label>
-              Municipio
-              <input required value={form.municipio} onChange={(e) => setForm({...form, municipio: e.target.value})} />
-            </label>
-            <label>
-              Localidad
-              <input required value={form.localidad} onChange={(e) => setForm({...form, localidad: e.target.value})} />
-            </label>
-            <label>
-              Hospedaje
-              <select value={form.hospedaje} onChange={(e) => setForm({...form, hospedaje: e.target.value})}>
-                <option value="tengo">Tengo hospedaje</option>
-                <option value="necesito">Necesito hospedaje</option>
-                <option value="pago">Quiero pago</option>
-              </select>
-            </label>
-            <label>
-              Iglesia local
-              <input value={form.iglesia_local} onChange={(e) => setForm({...form, iglesia_local: e.target.value})} />
-            </label>
-            <label>
-              RAIFD
-              <input value={form.raifd_ref} onChange={(e) => setForm({...form, raifd_ref: e.target.value})} />
-            </label>
-            <button className="btn btn-primary" disabled={busy}>
-              Guardar preinscripción
-            </button>
-          </form>
+          <h2>Altas múltiples temporalmente bloqueadas</h2>
+          <p>El esquema vigente exige un usuario autenticado por participante y limita una inscripción por evento y usuario. El alta del equipo no intentará guardar datos ni almacenarlos offline hasta que exista un modelo de backend autorizado para varias personas por cuenta.</p>
         </Card>
       )}
 
@@ -413,6 +386,7 @@ export default function InscriptionPanel() {
             Actual: Local {money(settings?.price_local)} · General {money(settings?.price_general)} · VIP{' '}
             {money(settings?.price_vip)} · RAIFD {money(settings?.price_raifd)}
           </p>
+          <p className="muted">Al marcar VIP, el precio VIP sustituye al precio de la categoría; no se suma.</p>
           <form className="stack" onSubmit={savePrices}>
             <label>
               Local

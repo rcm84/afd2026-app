@@ -74,20 +74,16 @@ El selector superior permite recorrer todas las vistas. Se conservan las rutas f
 3. Mi pase: `/mi-pase`.
 4. Agenda: `/agenda`.
 5. Hospedaje: `/hospedaje`.
-6. Comida: `/comida`.
-7. Transporte: `/transporte`.
-8. Avisos: `/avisos`.
-9. Acceso equipo: `/equipo/ingresar`.
-10. Panel equipo: `/equipo`.
-11. Comisión: `/equipo/comisiones/inscripciones`.
-12. Puerta: `/equipo/puerta`.
-13. Sincronización: `/equipo/sincronizacion`.
-14. Coordinación: `/coordinacion`.
-15. Participantes: `/coordinacion/participantes`.
-16. Editor agenda: `/coordinacion/agenda`.
-17. Editor avisos: `/coordinacion/avisos`.
-18. Comisiones: `/coordinacion/comisiones`.
-19. Estado offline: `/sin-conexion`.
+6. Acceso equipo: `/equipo/ingresar`.
+7. Panel equipo: `/equipo`.
+8. Comisión: `/equipo/comisiones/inscripciones`.
+9. Puerta: `/equipo/puerta`.
+10. Sincronización: `/equipo/sincronizacion`.
+11. Coordinación: `/coordinacion`.
+12. Participantes: `/coordinacion/participantes`.
+13. Editor agenda: `/coordinacion/agenda`.
+14. Comisiones: `/coordinacion/comisiones`.
+15. Estado offline: `/sin-conexion`.
 
 ## 6. Interacciones implementadas
 
