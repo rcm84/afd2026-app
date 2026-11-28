@@ -18,6 +18,7 @@ import {TeamCommissions} from '../features/team/TeamCommissions';
 import {TeamParticipants} from '../features/team/TeamParticipants';
 import BookSales from '../features/team/BookSales';
 import InscriptionPanel from '../features/team/InscriptionPanel';
+import RegistrationQrReviewPage from '../features/team/RegistrationQrReviewPage';
 import FinancePanel from '../features/team/FinancePanel';
 import RaifdPanel from '../features/team/RaifdPanel';
 function LocalTeam(){return owner()?<Outlet/>:<Navigate to="/equipo/ingresar" replace/>;}
@@ -35,6 +36,7 @@ export default function App(){const loc=useLocation();useEffect(()=>{window.scro
     <Route path="/equipo/hospedaje" element={<LodgingPanel/>}/>
     <Route path="/equipo/venta-libros" element={<BookSales/>}/>
     <Route path="/equipo/inscripcion-comision" element={<InscriptionPanel/>}/>
+    <Route path="/equipo/inscripcion-qr" element={<RegistrationQrReviewPage/>}/>
     <Route path="/equipo/finanzas" element={<FinancePanel/>}/>
     <Route path="/equipo/raifd" element={<RaifdPanel/>}/>
     <Route path="/equipo/directorio-comisiones" element={<TeamCommissions/>}/>

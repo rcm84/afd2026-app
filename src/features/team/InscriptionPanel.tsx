@@ -3,6 +3,7 @@ import {useMemo, useState} from 'react';
 import {Card, Heading} from '../../shared/ui';
 import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
+import {Link} from 'react-router-dom';
 import {useTeamAccess} from './access';
 import {activeParticipantRows, countLodgingRequestsIfReady} from './lodgingCounts';
 
@@ -203,6 +204,7 @@ export default function InscriptionPanel() {
         <button type="button" className="btn btn-secondary" onClick={() => data.refresh()} disabled={busy}>
           Actualizar
         </button>
+        {canAccess && <Link className="btn btn-secondary" to="/equipo/inscripcion-qr">Revisión QR (bloqueada)</Link>}
       </div>
 
       <div className="grid-cards mb-4">
