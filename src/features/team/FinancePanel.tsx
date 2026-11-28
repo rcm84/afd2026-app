@@ -86,7 +86,7 @@ export default function FinancePanel() {
         <Card>
           <p className="eyebrow">Inscripción</p>
           <h2>No calculado</h2>
-          <p className="muted">El modelo local no registra estado de pago. No se cuentan preinscripciones ni se infiere pago a partir de una confirmación; falta un campo o contrato backend de pagos, con desglose por categoría.</p>
+          <p className="muted">No se cuentan inscripciones todavía: el esquema revisado tiene categoría y amount_due (lo que se debe), pero no recibos ni estado de pago. El reporte pendiente incluirá solo participantes activos, confirmados y con pagos registrados que cubran el importe de su categoría; amount_due nunca se tratará como dinero cobrado.</p>
         </Card>
         <Card>
           <p className="eyebrow">Venta de libros</p>

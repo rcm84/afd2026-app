@@ -3,11 +3,12 @@ import {Card,Heading} from '../../shared/ui';
 import {sb,msg} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
+import {commissionsForTeamDirectory} from './visibleCommissions';
 export function TeamCommissions(){
  const {value:a}=useTeamAccess();const [status,setStatus]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState<string>();const [chosen,setChosen]=useState<Record<string,string>>({});
  const d=useData(a?`commission-directory:${a.userId}:${a.eventId}`:null,async()=>{
   const id=a!.eventId; const {data:commissions,error}=await sb.from('commissions').select('id,name,description,scope').eq('event_id',id).order('name');if(error)throw error;
-  const visibleCommissions=(commissions??[]).filter(c=>c.scope!=='food'&&c.scope!=='transport');
+  const visibleCommissions=commissionsForTeamDirectory(commissions??[]);
   let members:{commission_id:string;user_id:string;role:string}[]=[];
   if(visibleCommissions.length){const {data:rows,error:me}=await sb.from('commission_members').select('commission_id,user_id,role').eq('event_id',id).in('commission_id',visibleCommissions.map(c=>c.id)).order('user_id');if(me)throw me;members=rows??[];}
   const ids=[...new Set(members.map(x=>x.user_id))];const names=new Map<string,string>();
