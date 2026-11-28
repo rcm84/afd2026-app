@@ -4,6 +4,7 @@ import {Card, Heading} from '../../shared/ui';
 import {event, msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
+import {expectedRegistrationTotal} from './financeExpected';
 
 const money = (n) => new Intl.NumberFormat('es-CU', {maximumFractionDigits: 2}).format(Number(n) || 0);
 
@@ -23,13 +24,27 @@ export default function FinancePanel() {
       const ev = await event();
       const {data: bookSales, error: be} = await sb.from('book_sales').select('amount').eq('event_id', ev.id);
       if (be) throw be;
+      const confirmedParticipants = [];
+      for (let offset = 0; ; offset += 500) {
+        const {data: page, error: pe} = await sb
+          .from('participants')
+          .select('status,confirmation_status,amount_due')
+          .eq('event_id', ev.id)
+          .eq('status', 'active')
+          .eq('confirmation_status', 'confirmado')
+          .order('id', {ascending: true})
+          .range(offset, offset + 499);
+        if (pe) throw pe;
+        confirmedParticipants.push(...(page || []));
+        if (!page || page.length < 500) break;
+      }
       const {data: impartidores, error: ie} = await sb
         .from('impartidores')
         .select('id,full_name,amount,note,created_at')
         .eq('event_id', ev.id)
         .order('created_at', {ascending: false});
       if (ie) throw ie;
-      return {ev, bookSales: bookSales || [], impartidores: impartidores || []};
+      return {ev, bookSales: bookSales || [], confirmedParticipants, impartidores: impartidores || []};
     },
     {cache: false},
   );
@@ -37,7 +52,8 @@ export default function FinancePanel() {
   const totals = useMemo(() => {
     const books = (data.value?.bookSales || []).reduce((a, s) => a + Number(s.amount || 0), 0);
     const speakers = (data.value?.impartidores || []).reduce((a, i) => a + Number(i.amount || 0), 0);
-    return {books, speakers, partial: books + speakers};
+    const registration = expectedRegistrationTotal(data.value?.confirmedParticipants || []);
+    return {registration, books, speakers};
   }, [data.value]);
 
   async function addSpeaker(e) {
@@ -79,14 +95,17 @@ export default function FinancePanel() {
   return (
     <main className="page">
       <Heading title="Comisión finanzas">
-        Inscripción solo se incluirá cuando el backend permita verificar el pago; libros e impartidores conservan su lógica actual.
+        Importes esperados de inscripción confirmada, ventas de libros e importes registrados de impartidores, en conceptos separados.
       </Heading>
 
       <div className="grid-cards mb-4">
         <Card>
-          <p className="eyebrow">Inscripción</p>
-          <h2>No calculado</h2>
-          <p className="muted">No se cuentan inscripciones todavía: el esquema revisado tiene categoría y amount_due (lo que se debe), pero no recibos ni estado de pago. El reporte pendiente incluirá solo participantes activos, confirmados y con pagos registrados que cubran el importe de su categoría; amount_due nunca se tratará como dinero cobrado.</p>
+          <p className="eyebrow">Importe esperado de inscripciones confirmadas</p>
+          <h2>{money(totals.registration.amount)}</h2>
+          <p className="muted">
+            {totals.registration.participants} participante(s) activo(s) confirmado(s) en puerta. Suma de amount_due;
+            expresa lo adeudado, no dinero cobrado o recibido.
+          </p>
         </Card>
         <Card>
           <p className="eyebrow">Venta de libros</p>
@@ -95,10 +114,6 @@ export default function FinancePanel() {
         <Card>
           <p className="eyebrow">Impartidores</p>
           <h2>{money(totals.speakers)}</h2>
-        </Card>
-        <Card>
-          <p className="eyebrow">Subtotal disponible · sin inscripción</p>
-          <h2>{money(totals.partial)}</h2>
         </Card>
       </div>
 
