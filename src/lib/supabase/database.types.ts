@@ -779,12 +779,15 @@ export type Database = {
       participants: {
         Row: {
           approved_type: string
+          carnet_identidad: string | null
           church: string
           consent_at: string
           consent_version: string
+          confirmation_status: string
           created_at: string
           event_id: string
           full_name: string
+          hospedaje: string
           id: string
           province: string
           qr_token: string
@@ -797,12 +800,15 @@ export type Database = {
         }
         Insert: {
           approved_type: string
+          carnet_identidad?: string | null
           church: string
           consent_at?: string
           consent_version: string
+          confirmation_status?: string
           created_at?: string
           event_id: string
           full_name: string
+          hospedaje?: string
           id?: string
           province: string
           qr_token?: string
@@ -815,12 +821,15 @@ export type Database = {
         }
         Update: {
           approved_type?: string
+          carnet_identidad?: string | null
           church?: string
           consent_at?: string
           consent_version?: string
+          confirmation_status?: string
           created_at?: string
           event_id?: string
           full_name?: string
+          hospedaje?: string
           id?: string
           province?: string
           qr_token?: string
