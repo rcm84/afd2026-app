@@ -1,0 +1,87 @@
+-- BORRADOR LOCAL — PROPUESTA NO APLICADA — NO EJECUTAR.
+-- Este archivo es deliberadamente comment-only: no contiene SQL ejecutable.
+-- No se cambió Supabase, esquema, RLS, grants ni producción.
+--
+-- Contrato propuesto (nombres tentativos, no son RPC existentes):
+--
+--   public.lookup_registration_qr(
+--     p_event uuid,
+--     p_qr_token uuid
+--   ) RETURNS jsonb
+--
+--   public.approve_registration_qr(
+--     p_event uuid,
+--     p_qr_token uuid,
+--     p_make_vip boolean
+--   ) RETURNS jsonb
+--
+-- Ambas RPC deben exigir auth.uid() no nulo, rechazar auth.jwt()->>'is_anonymous'='true',
+-- exigir event_memberships activa para p_event y commission_members del mismo usuario/evento
+-- enlazada a commissions.scope EXACTAMENTE 'inscription_admin' o 'inscription_ops'.
+-- Una membresía general, coordinador sin ese scope, staff de otro evento o fila inactiva
+-- no autorizan. No usar un predicado genérico de personal del evento.
+-- Nota de alineación: la matriz aprobada da control total a inscription_admin (incluye
+-- revisar/aprobar) y permite a inscription_ops preinscribir, revisar y aprobar. La UI local
+-- InscriptionPanel.tsx aún gatea confirmación y altas a isOps; el alta múltiple está bloqueada.
+-- Este borrador no modifica la UI ni afirma que los permisos ya estén alineados en la app.
+--
+-- Lookup: resolver únicamente participants.event_id=p_event AND participants.qr_token=p_qr_token.
+-- qr_token es UUID único según metadatos de solo lectura. No leer el manifiesto de Check-in,
+-- paginar participants ni usar filtros de nombre, folio, C.I. o prefijos. No retornar qr_token,
+-- id interno, C.I., WhatsApp/teléfono, iglesia, provincia, hospedaje ni registros adicionales.
+-- Lista permitida propuesta: registration_number, full_name, status, confirmation_status,
+-- requested_type, approved_type, origin_kind e is_vip.
+--
+-- Aprobación: volver a resolver por el mismo par evento+token; no aceptar participant_id,
+-- amount_due ni categoría desde el cliente. Permitir únicamente status='active' y
+-- confirmation_status='preinscrito'. Confirmación, is_vip, price_category, amount_due,
+-- confirmed_at y confirmed_by deben actualizarse de forma transaccional.
+-- El precio se deriva de la configuración CUP en servidor: VIP sustituye a la tarifa de
+-- origen, no se suma. Validar cupo VIP con serialización/lock del recurso autoritativo.
+-- La interfaz actual consulta inscription_settings.vip_used, vip_quota, price_local,
+-- price_general, price_vip y price_raifd, pero el baseline SQL y el mantenimiento autoritativo
+-- de esos valores deben verificarse antes de escribir una función real.
+--
+-- Seguridad RPC: si se requiere SECURITY DEFINER, fijar search_path vacío/seguro, calificar
+-- todos los objetos, validar los permisos dentro de cada función y otorgar EXECUTE solo a
+-- authenticated; retirar PUBLIC/anon y denegar también sesiones authenticated anónimas.
+-- No crear política que abra lectura general de participants para hacer un lookup puntual.
+-- El RPC antiguo confirm_participant debe endurecerse con la misma autorización/validaciones
+-- o revocarse después de migrar llamadores; el flujo QR no debe invocarlo.
+--
+-- Pruebas RLS/funcionales que deben agregarse y ejecutarse luego en proyecto de pruebas aislado:
+-- 1) Denegar anon y authenticated con is_anonymous=true.
+-- 2) Denegar participante, staff sin scope, membresía inactiva, otra comisión (general,
+--    lodging, finance_* u otra), coordinador sin scope explícito y scope de otro evento.
+-- 3) Permitir solo inscription_admin/inscription_ops activos del evento correcto.
+-- 4) Lookup exacto devuelve como máximo una fila y la lista permitida; sin token ni PII privada.
+-- 5) Rechazar evento/token no coincidente sin revelar si el token existe en otro evento.
+-- 6) Probar status/confirmation_status no elegibles, tarifa por categoría, VIP que reemplaza
+--    tarifa, cuota agotada sin escritura parcial, competencia por última plaza e idempotencia.
+-- 7) Probar que la vía antigua confirm_participant no mantiene acceso más amplio.
+-- 8) Regresión de get_checkin_manifest, submit_checkin y cola offline sin modificaciones.
+--
+-- Bloqueos verificados antes de cualquier SQL ejecutable:
+-- * list_migrations devolvió migrations: []; el repo tampoco contiene la base 001,
+--   por lo que no hay una baseline aplicada/aprobada verificable.
+-- * La lectura de catálogos confirmó que confirm_participant y afd_is_event_staff son
+--   SECURITY DEFINER, owner postgres, search_path=public y EXECUTE para PUBLIC/anon/
+--   authenticated/service_role. confirm_participant solo llama afd_is_event_staff;
+--   este helper admite cualquier staff o coordinator activo del evento, sin scope de comisión.
+-- * afd_private.in_commission, can_commission, has_scope e is_coordinator son SECURITY
+--   DEFINER, owner postgres y search_path vacío. in_commission comprueba comisión + membresía
+--   activa con rol staff; can_commission y has_scope aceptan coordinator activo como bypass,
+--   incluso sin exigirle la comisión/scope solicitado. No usarlos como guard exclusivo QR.
+-- * Las policies participants_staff_select/insert/update e inscription_settings_staff son
+--   para PUBLIC y dependen de afd_is_event_staff. Las policies de lectura/actualización
+--   autenticada de participants permiten fila propia o coordinator; memberships y commissions
+--   tienen policies aparte. Son definiciones de catálogo, no evidencia de RLS en runtime.
+-- * Se observaron siete event triggers, pero el conector no expone sus cuerpos. Solo se
+--   conserva su metadata en el snapshot. No son críticos para este borrador comment-only,
+--   que no ejecuta DDL; revisar sus efectos antes de cualquier migración futura.
+-- Por estos bloqueos, el archivo debe permanecer comment-only; no representa una
+-- implementación lista para ejecutar ni una verificación de seguridad/RLS.
+--
+-- No copiar este archivo a supabase/migrations ni usarlo como migración. Hace falta recuperar
+-- y aprobar el esquema base ausente, confirmar inscription_settings/trigger/cuota y revisar
+-- el cuerpo/grants de funciones existentes antes de escribir SQL ejecutable.

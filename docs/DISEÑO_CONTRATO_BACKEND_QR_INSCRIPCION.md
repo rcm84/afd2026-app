@@ -43,13 +43,15 @@ Para token inválido, formato incorrecto o evento que no coincide, devolver un e
 
 ### Confirmación / VIP
 
+> **Permisos supersedidos por el contrato QR vigente:** `inscription_admin` tiene control total, incluido revisar y aprobar; `inscription_ops` también puede preinscribir, revisar y aprobar. La afirmación histórica de que solo Ops muestra o ejecuta las acciones de aprobación ya no refleja el alcance acordado.
+
 La UI actual invoca `confirm_participant(p_event, p_participant, p_make_vip)` en `src/features/team/InscriptionPanel.tsx`. Mantener la intención de esa operación, pero aplicar autorización en el backend en cada llamada:
 
 - Exigir sesión autenticada no anónima y membresía activa del mismo evento con rol `staff` o `coordinator`, según el modelo de acceso local.
 - Además, comprobar que el usuario pertenece a una comisión del mismo evento cuyo `commissions.scope` sea exactamente `inscription_admin` o `inscription_ops`, mediante la relación de membresía correspondiente. No aceptar solo `afd_is_event_staff(event_id)`: ese predicado permite un conjunto más amplio que el permiso de aprobación/VIP.
 - No inferir permiso de escritura por ser `coordinator`, `staff`, `lead` o `member` a secas. `src/features/team/access.tsx` deriva el permiso especializado del alcance de la comisión y excluye explícitamente al coordinador de `inscriptionAdmin`/`inscriptionOps`. El backend debe reproducir una regla aprobada y explícita, no confiar en el cliente.
 - Verificar de nuevo que `p_participant` pertenece a `p_event` y es elegible; un ID enviado por el cliente no es prueba de pertenencia al evento ni reemplaza la validación del QR.
-- El cliente actual muestra las acciones de confirmación solo a `inscription_ops`; conserva ese comportamiento en esta propuesta. Si también se quiere ofrecer esas acciones en la UI de `inscription_admin`, es un cambio de producto aparte. En ambos casos, el servidor rechaza cualquier alcance fuera de la lista permitida.
+- La UI y el backend deben permitir preinscribir, revisar y aprobar tanto a `inscription_admin` como a `inscription_ops`; `inscription_admin` conserva control total. La antigua restricción de las acciones a Ops queda supersedida. El servidor rechaza cualquier alcance fuera de la lista permitida.
 - El cliente no puede elegir ni escribir el importe. El backend calcula el importe final desde categoría/configuración vigente, usa CUP y, cuando `p_make_vip=true`, sustituye el precio de categoría por el VIP.
 - Confirmación, cambio de estado VIP, cálculo/actualización de precio y consumo de cupo VIP deben ocurrir en una sola transacción. Comprobar la cuota bajo concurrencia y consumirla una sola vez por participante. Si ya se confirmó la misma operación lógica, devolver un resultado estable sin duplicar cambios ni cupo. No convertir silenciosamente un registro ya confirmado de no VIP a VIP: la UI actual oculta ambas acciones una vez confirmado; cualquier flujo de modificación posterior necesita decisión explícita y autorización.
 
