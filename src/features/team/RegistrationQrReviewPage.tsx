@@ -45,7 +45,7 @@ function RegistrationQrReviewDisabledPage() {
       <Heading title="Revisión QR de Inscripción">Comisión Inscripción</Heading>
       <Card>
         <h2>Función desactivada</h2>
-        <p>La pantalla QR no consulta ni confirma registros todavía. Falta aprobar y aplicar una migración con las RPC nuevas y autorizar su activación. El servidor deberá exigir settings existentes para el evento (un precio CUP de 0 es válido) y bloquear si faltan; nunca creará defaults.</p>
+        <p>La pantalla QR no consulta ni confirma registros todavía. La activación requiere una baseline completa/aprobada, una migración con las RPC nuevas y autorización. El servidor deberá exigir una marca de configuración explícita por tarifa: 0 CUP solo será válido cuando esa tarifa esté marcada como configurada. Si faltan la configuración o el precio, bloqueará sin crear defaults.</p>
         <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
         <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
       </Card>

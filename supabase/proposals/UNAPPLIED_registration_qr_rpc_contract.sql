@@ -10,9 +10,13 @@
 --   iglesia_local -> local, otro -> general.
 -- * inscription_settings(event_id PK, price_local, price_general, price_vip,
 --   price_raifd, vip_used, vip_quota). No hay trigger de cuota ni marca de precio configurado.
--- * Los cuatro importes son numeric DEFAULT 0. confirm_participant crea la fila si falta;
---   la ruta QR no la crea: si ya existe la fila del evento, un importe 0 es válido; si falta,
---   lookup/aprobación fallan con CONFIGURATION_MISSING y no insertan defaults.
+-- * El inventario disponible muestra los cuatro importes como numeric NOT NULL DEFAULT 0.
+--   Una fila existente no prueba que el cero sea explícito. La implementación futura necesita
+--   un marcador explícito por tarifa, autoritativo (o representación equivalente sin default ambiguo);
+--   el diseño concreto requiere baseline completa y aprobación, no se inventa aquí.
+-- * Para cada nueva operación, falta de fila, precio o señal explícita => CONFIGURATION_MISSING.
+--   Cero solo es válido cuando la señal correspondiente prueba configuración intencional.
+--   La ruta QR nunca crea filas/defaults.
 --
 -- Firmas propuestas (no existentes):
 --   public.lookup_registration_qr(p_event uuid, p_qr_token uuid) RETURNS jsonb
@@ -34,36 +38,40 @@
 -- 2. SELECT exacto por participants.event_id=p_event AND participants.qr_token=p_qr_token;
 --    no leer por lote, nombre, folio, C.I. o prefijo.
 -- 3. Devolver NOT_FOUND de forma uniforme si el par exacto no existe.
--- 4. Exigir una fila existente de inscription_settings para p_event; si falta, fallar con
---    CONFIGURATION_MISSING. Nunca insertar una fila ni inferir precio gratis por ausencia.
+-- 4. Exigir una fila existente de inscription_settings para p_event y configuración explícita
+--    de la tarifa base de la categoría y de la opción VIP. Si falta fila, señal o importe,
+--    fallar con CONFIGURATION_MISSING. Nunca insertar una fila ni inferir gratis por ausencia.
 -- 5. Respuesta JSON permitida: result, registration_number, full_name, status,
 --    confirmation_status, price_category, is_vip, expected_amount_cup,
 --    vip_amount_cup, currency='CUP'. No devolver token, id, CI/contacto ni otros registros.
--- 6. Si la fila existe, devolver el precio configurado incluso si vale 0; no confirmar ni
---    reservar cupo al escanear.
+-- 6. Devolver el importe solo cuando su señal explícita indique que fue configurado; 0 CUP es
+--    válido si esa señal está activa. Un cero heredado de DEFAULT 0 no está configurado. No
+--    confirmar ni reservar cupo al escanear.
 --
 -- APROBACIÓN (pseudocontrato; no es SQL ejecutable ni migration):
 -- 1. Aplicar de nuevo el guard común.
 -- 2. Bloquear la fila exacta de participants por evento+token FOR UPDATE; bloquear
---    inscription_settings por event_id FOR UPDATE. Si falta la fila de configuración, fallar;
---    no insertarla con defaults durante una aprobación.
+--    inscription_settings por event_id FOR UPDATE. Para una nueva transición, revalidar bajo
+--    el lock señal e importe explícitos de la tarifa elegida. Si falta cualquiera, fallar;
+--    no insertar la fila ni valores por defecto durante una aprobación.
 -- 3. Elegible solo si status='active' y confirmation_status='preinscrito'. Si ya está
 --    confirmado con el mismo is_vip solicitado, devolver already_confirmed con importe guardado
 --    sin UPDATE; si la decisión difiere, devolver CONFLICT. Otros estados: INELIGIBLE.
 -- 4. Categoría base = participants.price_category, que register_participant calcula a partir del
 --    origen. Sin VIP, precio=campo price_* correspondiente. Con VIP, categoría=vip y precio=
 --    price_vip (reemplaza, nunca suma). Todos los importes y la moneda CUP vienen del servidor.
--- 5. La fila existente de inscription_settings es la configuración por evento. Un valor price_*
---    de 0 en esa fila es un importe válido en CUP; no se trata como sin configurar ni se exige
---    que sea positivo. Si la fila no existe, CONFIGURATION_MISSING: no crear settings por defecto
---    ni suponer que cualquier categoría es gratis.
+-- 5. No inferir configuración por la existencia de la fila. Un precio price_* de 0 es válido
+--    únicamente cuando la señal autoritativa de esa tarifa indica configuración explícita; un
+--    DEFAULT 0 sin esa señal equivale a configuración ausente. Falta de fila, señal o importe:
+--    CONFIGURATION_MISSING. No crear settings por defecto ni suponer gratuidad.
 -- 6. Si VIP: con la fila de settings bloqueada, validar vip_used/vip_quota, incrementar una sola
 --    vez y actualizar participante en la misma transacción. Si cualquier paso falla, rollback.
 -- 7. Actualizar confirmation_status, is_vip, price_category, amount_due, confirmed_at,
 --    confirmed_by. Respuesta mínima: result, registration_number, confirmation_status,
 --    price_category, is_vip, amount_due, currency='CUP'.
 --
--- PRUEBAS PENDIENTES EN ENTORNO APROBADO: dos usuarios compitiendo por el último cupo,
--- reintento tras respuesta perdida, decisión VIP distinta después de confirmar, guard para anon,
--- coordinator/staff sin scope, evento incorrecto, estado cancelado, categoría/importe y grants.
+-- PRUEBAS PENDIENTES EN ENTORNO APROBADO: cero explícito vs DEFAULT 0 sin señal, configuración
+-- ausente, dos usuarios compitiendo por el último cupo, reintento tras respuesta perdida,
+-- decisión VIP distinta después de confirmar, guard para anon, coordinator/staff sin scope,
+-- evento incorrecto, estado cancelado, categoría/importe y grants.
 -- Los mocks locales no sustituyen estas pruebas ni demuestran RLS.
