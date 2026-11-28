@@ -4,6 +4,7 @@ import {msg,sb} from '../../lib/supabase/client';
 import type {Database} from '../../lib/supabase/database.types';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
+import {isVisibleCommissionScope} from './visibleCommissions';
 type Tables=Database['public']['Tables'];
 type Kind='lodging'|'food'|'transport';
 type Entry={id:string;version:number;published:boolean;values:Record<string,string>;title:string};
@@ -48,7 +49,7 @@ async function remove(kind:Kind,event:string,c:string,entry:Entry){
 }
 export function DirectoryPanel({kind}:{kind:Kind}){
  const {value:access,error:accessError}=useTeamAccess();const spec=specs[kind];const [picked,setPicked]=useState('');
- const groups=access?.commissions.filter(c=>c.scope===kind)??[];const c=groups.some(x=>x.id===picked)?picked:groups[0]?.id;
+ const groups=access?.commissions.filter(c=>c.scope===kind&&isVisibleCommissionScope(c.scope))??[];const c=groups.some(x=>x.id===picked)?picked:groups[0]?.id;
  const data=useData(access&&c?`directory:${kind}:${access.userId}:${c}`:null,()=>list(kind,access!.eventId,c!),{cache:false});
  const [editing,setEditing]=useState<Entry>();const [values,setValues]=useState<Record<string,string>>({});const [published,setPublished]=useState(false);const [deleting,setDeleting]=useState<Entry>();const [busy,setBusy]=useState(false);const [status,setStatus]=useState('');const [error,setError]=useState('');
  function reset(){setEditing(undefined);setValues({});setPublished(false);setDeleting(undefined);}
