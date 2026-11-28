@@ -1,4 +1,5 @@
 export type LodgingAssignmentRecord = {
+  id: string;
   participant_id: string;
   lodging_id: string;
   status: string;
@@ -7,13 +8,15 @@ export type LodgingAssignmentRecord = {
 export type LodgingResource = {id: string; name: string};
 
 export type LodgingPlacement = {
-  state: 'unplaced' | 'proposed' | 'placed' | 'review';
+  state: 'confirmed' | 'proposed' | 'review';
   lodgingNames: string[];
+  assignmentId?: string;
 };
 
 /**
- * Interpreta solo asignaciones guardadas. Canceladas equivalen a no estar ubicado;
- * si el backend devuelve más de una activa, no se escoge una silenciosamente.
+ * Interpreta únicamente las asignaciones guardadas. "confirmed" significa que
+ * la asignación está confirmada en el registro; no demuestra una estancia física.
+ * Si hay varias asignaciones activas, no se escoge una silenciosamente.
  */
 export function buildLodgingPlacements(
   assignments: readonly LodgingAssignmentRecord[],
@@ -37,10 +40,10 @@ export function buildLodgingPlacements(
 
     const assignment = rows[0];
     const state = assignment.status === 'confirmed'
-      ? 'placed'
+      ? 'confirmed'
       : assignment.status === 'proposed'
         ? 'proposed'
         : 'review';
-    return [participantId, {state, lodgingNames} satisfies LodgingPlacement];
+    return [participantId, {state, lodgingNames, assignmentId: assignment.id} satisfies LodgingPlacement];
   }));
 }
