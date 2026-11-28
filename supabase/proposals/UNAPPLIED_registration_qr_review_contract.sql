@@ -30,13 +30,16 @@
 -- paginar participants ni usar filtros de nombre, folio, C.I. o prefijos. No retornar qr_token,
 -- id interno, C.I., WhatsApp/teléfono, iglesia, provincia, hospedaje ni registros adicionales.
 -- Lista permitida propuesta: registration_number, full_name, status, confirmation_status,
--- requested_type, approved_type, origin_kind e is_vip.
+-- price_category, is_vip, expected_amount_cup, vip_amount_cup y currency='CUP'.
+-- Lookup exige una fila inscription_settings existente para el evento: un precio 0 en esa
+-- fila es válido; si falta, fallar con CONFIGURATION_MISSING, sin crear settings/defaults.
 --
 -- Aprobación: volver a resolver por el mismo par evento+token; no aceptar participant_id,
 -- amount_due ni categoría desde el cliente. Permitir únicamente status='active' y
 -- confirmation_status='preinscrito'. Confirmación, is_vip, price_category, amount_due,
 -- confirmed_at y confirmed_by deben actualizarse de forma transaccional.
--- El precio se deriva de la configuración CUP en servidor: VIP sustituye a la tarifa de
+-- El precio se deriva de la fila de configuración CUP existente en servidor: 0 es válido;
+-- sin fila, fallar y no asumir que el evento/categoría es gratis. VIP sustituye a la tarifa de
 -- origen, no se suma. Validar cupo VIP con serialización/lock del recurso autoritativo.
 -- La interfaz actual consulta inscription_settings.vip_used, vip_quota, price_local,
 -- price_general, price_vip y price_raifd, pero el baseline SQL y el mantenimiento autoritativo
@@ -76,9 +79,17 @@
 --   para PUBLIC y dependen de afd_is_event_staff. Las policies de lectura/actualización
 --   autenticada de participants permiten fila propia o coordinator; memberships y commissions
 --   tienen policies aparte. Son definiciones de catálogo, no evidencia de RLS en runtime.
--- * Se observaron siete event triggers, pero el conector no expone sus cuerpos. Solo se
---   conserva su metadata en el snapshot. No son críticos para este borrador comment-only,
---   que no ejecuta DDL; revisar sus efectos antes de cualquier migración futura.
+-- * Lecturas puntuales del catálogo vivo (2026-11-28): no existe función QR; participants.qr_token
+--   es UNIQUE y inscription_settings tiene PK(event_id), precios numeric, vip_used y vip_quota.
+--   No hay columna de moneda, checks de precio/cupo ni trigger por fila en inscription_settings.
+--   participants tiene solo triggers de auditoría y versión observados en esta consulta.
+-- * confirm_participant bloquea participant/settings FOR UPDATE, pero no exige participante
+--   activo/preinscrito ni devuelve no-op estable; escribe confirmed_at/by en cada repetición.
+--   La cuota se comprueba antes de comprobar si ya era VIP. El lock observado no demuestra una
+--   RPC nueva ni hace seguro el guard amplio. No se leyeron filas ni importes reales.
+-- * En el snapshot inicial, siete event triggers se documentaron solo por metadatos; una lectura
+--   posterior recuperó sus siete funciones asociadas mediante pg_get_functiondef. Esta instancia
+--   no tiene pg_get_event_triggerdef; no se inventó DDL a partir de esos cuerpos.
 -- Por estos bloqueos, el archivo debe permanecer comment-only; no representa una
 -- implementación lista para ejecutar ni una verificación de seguridad/RLS.
 --

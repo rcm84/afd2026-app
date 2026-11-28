@@ -1,0 +1,404 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {
+  createRegistrationQrActions,
+  isQrReviewEnabled,
+  parseRegistrationQr,
+  QR_REVIEW_MIGRATION_APPROVED,
+} from '../src/features/team/registrationQrReview.js';
+
+// Solo fixtures inventados. Este mock NO ejecuta Postgres, RLS ni las funciones remotas.
+const EVENT = '11111111-1111-4111-8111-111111111111';
+const TOKEN_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const TOKEN_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const TOKEN_OTHER_EVENT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const EVENT_OTHER = '22222222-2222-4222-8222-222222222222';
+const QR_A = `AFD1:${EVENT}:${TOKEN_A}`;
+const ALLOWED_LOOKUP_FIELDS = [
+  'result', 'registration_number', 'full_name', 'status', 'confirmation_status',
+  'price_category', 'is_vip', 'expected_amount_cup', 'vip_amount_cup', 'currency',
+].sort();
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+function syntheticParticipant(token, registrationNumber, priceCategory = 'local') {
+  return {
+    id: `synthetic-id-${registrationNumber}`,
+    event_id: EVENT,
+    qr_token: token,
+    registration_number: registrationNumber,
+    full_name: `Persona sintética ${registrationNumber}`,
+    status: 'active',
+    confirmation_status: 'preinscrito',
+    price_category: priceCategory,
+    is_vip: false,
+    amount_due: 0,
+    confirmed_at: null,
+    confirmed_by: null,
+    carnet_identidad: '00000000000',
+    whatsapp: '+00000000000',
+  };
+}
+
+function makeMockServer({capacity = 1, participants, settingsAvailable = true, priceOverrides = {}} = {}) {
+  const rows = participants ? clone(participants) : [
+    syntheticParticipant(TOKEN_A, 101, 'local'),
+    syntheticParticipant(TOKEN_B, 102, 'general'),
+  ];
+  let settings = settingsAvailable ? {
+    event_id: EVENT,
+    price_local: 100,
+    price_general: 200,
+    price_raifd: 150,
+    price_vip: 275,
+    vip_used: 0,
+    vip_quota: capacity,
+    ...priceOverrides,
+  } : null;
+  const calls = [];
+  const memberships = [
+    {event_id: EVENT, user_id: 'admin', active: true},
+    {event_id: EVENT, user_id: 'ops', active: true},
+    {event_id: EVENT, user_id: 'general', active: true},
+    {event_id: EVENT, user_id: 'inactive', active: false},
+    {event_id: EVENT, user_id: 'coordinator', active: true},
+    {event_id: EVENT_OTHER, user_id: 'other-event', active: true},
+  ];
+  const commissions = [
+    {id: 'commission-admin', event_id: EVENT, scope: 'inscription_admin'},
+    {id: 'commission-ops', event_id: EVENT, scope: 'inscription_ops'},
+    {id: 'commission-general', event_id: EVENT, scope: 'general'},
+    {id: 'commission-other', event_id: EVENT_OTHER, scope: 'inscription_admin'},
+  ];
+  const commissionMembers = [
+    {event_id: EVENT, user_id: 'admin', commission_id: 'commission-admin'},
+    {event_id: EVENT, user_id: 'ops', commission_id: 'commission-ops'},
+    {event_id: EVENT, user_id: 'general', commission_id: 'commission-general'},
+    {event_id: EVENT, user_id: 'inactive', commission_id: 'commission-admin'},
+    {event_id: EVENT_OTHER, user_id: 'other-event', commission_id: 'commission-other'},
+  ];
+  let approvalQueue = Promise.resolve();
+  let logicalClock = 0;
+
+  function authError(auth, eventId) {
+    if (!auth?.userId || auth.anonymous) return 'UNAUTHENTICATED';
+    const active = memberships.some((m) => m.event_id === eventId && m.user_id === auth.userId && m.active);
+    if (!active) return 'FORBIDDEN';
+    const allowedScope = commissionMembers.some((m) => {
+      if (m.event_id !== eventId || m.user_id !== auth.userId) return false;
+      return commissions.some((c) => c.event_id === eventId && c.id === m.commission_id &&
+        ['inscription_admin', 'inscription_ops'].includes(c.scope));
+    });
+    return allowedScope ? null : 'FORBIDDEN';
+  }
+
+  function price(category) {
+    if (!settings) return null;
+    if (category === 'local') return settings.price_local;
+    if (category === 'general') return settings.price_general;
+    if (category === 'raifd') return settings.price_raifd;
+    if (category === 'vip') return settings.price_vip;
+    return null;
+  }
+
+  function lookup(args) {
+    const participant = rows.find((p) => p.event_id === args.p_event && p.qr_token === args.p_qr_token);
+    if (!participant) return {data: {result: 'not_found'}, error: null};
+    if (!settings) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
+    const expected = participant.confirmation_status === 'confirmado'
+      ? participant.amount_due
+      : price(participant.price_category);
+    return {
+      data: {
+        result: 'found',
+        registration_number: participant.registration_number,
+        full_name: participant.full_name,
+        status: participant.status,
+        confirmation_status: participant.confirmation_status,
+        price_category: participant.price_category,
+        is_vip: participant.is_vip,
+        expected_amount_cup: expected,
+        vip_amount_cup: settings.price_vip,
+        currency: 'CUP',
+      },
+      error: null,
+    };
+  }
+
+  function approve(args) {
+    const participant = rows.find((p) => p.event_id === args.p_event && p.qr_token === args.p_qr_token);
+    if (!participant) return {data: null, error: {message: 'NOT_FOUND'}};
+    if (!settings) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
+    if (participant.status !== 'active') return {data: null, error: {message: 'PARTICIPANT_INELIGIBLE'}};
+
+    if (participant.confirmation_status === 'confirmado') {
+      if (participant.is_vip === args.p_make_vip) {
+        return {data: {
+          result: 'already_confirmed',
+          registration_number: participant.registration_number,
+          confirmation_status: participant.confirmation_status,
+          price_category: participant.price_category,
+          is_vip: participant.is_vip,
+          amount_due: participant.amount_due,
+          currency: 'CUP',
+        }, error: null};
+      }
+      return {data: null, error: {message: 'CONFLICT'}};
+    }
+    if (participant.confirmation_status !== 'preinscrito') {
+      return {data: null, error: {message: 'PARTICIPANT_INELIGIBLE'}};
+    }
+    if (participant.is_vip) return {data: null, error: {message: 'CONFLICT'}};
+
+    if (args.p_make_vip && settings.vip_used >= settings.vip_quota) {
+      return {data: null, error: {message: 'VIP_QUOTA_EXHAUSTED'}};
+    }
+    const category = args.p_make_vip ? 'vip' : participant.price_category;
+    const amount = price(category);
+    if (amount == null) return {data: null, error: {message: 'INVALID_PRICE_CATEGORY'}};
+
+    if (args.p_make_vip) settings.vip_used += 1;
+    participant.confirmation_status = 'confirmado';
+    participant.is_vip = args.p_make_vip;
+    participant.price_category = category;
+    participant.amount_due = amount;
+    participant.confirmed_at = `synthetic-time-${++logicalClock}`;
+    participant.confirmed_by = 'synthetic-operator';
+    return {data: {
+      result: 'confirmed',
+      registration_number: participant.registration_number,
+      confirmation_status: participant.confirmation_status,
+      price_category: participant.price_category,
+      is_vip: participant.is_vip,
+      amount_due: participant.amount_due,
+      currency: 'CUP',
+    }, error: null};
+  }
+
+  function client(auth) {
+    return {
+      rpc(name, args) {
+        calls.push({name, args: clone(args)});
+        const denied = authError(auth, args?.p_event);
+        if (denied) return Promise.resolve({data: null, error: {message: denied}});
+        if (name === 'lookup_registration_qr') return Promise.resolve(lookup(args));
+        if (name === 'approve_registration_qr') {
+          const run = approvalQueue.then(() => approve(args), () => approve(args));
+          approvalQueue = run.then(() => undefined, () => undefined);
+          return run;
+        }
+        return Promise.resolve({data: null, error: {message: 'BACKEND_UNAVAILABLE'}});
+      },
+    };
+  }
+
+  return {
+    client,
+    calls,
+    rows,
+    get settings() { return settings; },
+    set settings(value) { settings = value; },
+  };
+}
+
+test('MOCK únicamente: estos casos no prueban Postgres, RLS ni el backend remoto', () => {
+  assert.equal(QR_REVIEW_MIGRATION_APPROVED, false);
+  assert.equal(isQrReviewEnabled('true'), false);
+  assert.equal(isQrReviewEnabled('true', true), true);
+  assert.equal(isQrReviewEnabled('false', true), false);
+});
+
+test('parse valida formato exacto, UUID y evento antes de llamar RPC', () => {
+  assert.deepEqual(parseRegistrationQr(QR_A, EVENT), {ok: true, token: TOKEN_A});
+  assert.equal(parseRegistrationQr(`AFD1:${EVENT}:${TOKEN_A}:extra`, EVENT).error, 'INVALID_QR');
+  assert.equal(parseRegistrationQr(`BAD:${EVENT}:${TOKEN_A}`, EVENT).error, 'INVALID_QR');
+  assert.equal(parseRegistrationQr(`AFD1:${EVENT_OTHER}:${TOKEN_A}`, EVENT).error, 'INVALID_QR');
+  assert.equal(parseRegistrationQr('AFD1:not-a-uuid:token', EVENT).error, 'INVALID_QR');
+});
+
+test('lookup manda solo evento+token y devuelve una lista permitida sin token/ID/PII', async () => {
+  const calls = [];
+  const mockClient = {
+    async rpc(name, args) {
+      calls.push({name, args});
+      return {data: {
+        result: 'found', registration_number: 101, full_name: 'Nombre sintético', status: 'active',
+        confirmation_status: 'preinscrito', price_category: 'local', is_vip: false,
+        expected_amount_cup: 100, vip_amount_cup: 275, currency: 'CUP',
+        id: 'private-id', qr_token: TOKEN_A, carnet_identidad: '00000000000', whatsapp: '+00000000000',
+      }, error: null};
+    },
+  };
+  const actions = createRegistrationQrActions(mockClient, EVENT);
+  const result = await actions.lookup(QR_A);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [{name: 'lookup_registration_qr', args: {p_event: EVENT, p_qr_token: TOKEN_A}}]);
+  assert.deepEqual(Object.keys(result.participant).sort(), ALLOWED_LOOKUP_FIELDS);
+  assert.equal(JSON.stringify(result).includes(TOKEN_A), false);
+  assert.equal('carnet_identidad' in result.participant, false);
+  assert.equal('id' in result.participant, false);
+});
+
+test('escanear solo ejecuta lookup; la mutación requiere una llamada separada de confirmación', async () => {
+  const db = makeMockServer();
+  const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  const lookup = await actions.lookup(QR_A);
+  assert.equal(lookup.ok, true);
+  assert.deepEqual(db.calls.map((call) => call.name), ['lookup_registration_qr']);
+  assert.equal(db.rows[0].confirmation_status, 'preinscrito');
+
+  const confirmed = await actions.confirm(false);
+  assert.equal(confirmed.ok, true);
+  assert.deepEqual(db.calls.map((call) => call.name), ['lookup_registration_qr', 'approve_registration_qr']);
+  assert.equal(db.rows[0].confirmation_status, 'confirmado');
+});
+
+test('un precio configurado de 0 CUP es válido y se confirma sin convertirlo en falta de configuración', async () => {
+  const db = makeMockServer({priceOverrides: {price_local: 0}});
+  const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  const lookup = await actions.lookup(QR_A);
+  assert.equal(lookup.ok, true);
+  assert.equal(lookup.participant.expected_amount_cup, 0);
+  const confirmed = await actions.confirm(false);
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.approval.amount_due, 0);
+  assert.equal(db.rows[0].amount_due, 0);
+  assert.equal(db.settings.price_local, 0);
+});
+
+test('sin fila de settings se bloquea lookup/aprobación y no se crean defaults', async () => {
+  const missing = makeMockServer({settingsAvailable: false});
+  const missingActions = createRegistrationQrActions(missing.client({userId: 'admin'}), EVENT);
+  const lookup = await missingActions.lookup(QR_A);
+  assert.equal(lookup.ok, false);
+  assert.equal(lookup.error, 'CONFIGURATION_MISSING');
+  assert.equal(missing.settings, null);
+  assert.equal(missing.rows[0].confirmation_status, 'preinscrito');
+
+  const removed = makeMockServer();
+  const actions = createRegistrationQrActions(removed.client({userId: 'ops'}), EVENT);
+  assert.equal((await actions.lookup(QR_A)).ok, true);
+  removed.settings = null;
+  const approval = await actions.confirm(false);
+  assert.equal(approval.ok, false);
+  assert.equal(approval.error, 'CONFIGURATION_MISSING');
+  assert.equal(removed.settings, null);
+  assert.equal(removed.rows[0].confirmation_status, 'preinscrito');
+  assert.equal(removed.rows[0].amount_due, 0);
+});
+
+test('guard mock deniega anónimo, membresía inactiva, general y coordinator sin scope', async () => {
+  const db = makeMockServer();
+  for (const auth of [
+    {userId: 'admin', anonymous: true},
+    {userId: 'inactive'},
+    {userId: 'general'},
+    {userId: 'coordinator'},
+    {userId: 'other-event'},
+  ]) {
+    const result = await createRegistrationQrActions(db.client(auth), EVENT).lookup(QR_A);
+    assert.equal(result.ok, false);
+    assert.ok(['UNAUTHENTICATED', 'FORBIDDEN'].includes(result.error));
+  }
+  assert.equal(db.calls.length, 5);
+});
+
+test('guard mock permite scopes exactos admin y ops con membresía activa', async () => {
+  const db = makeMockServer();
+  for (const userId of ['admin', 'ops']) {
+    const result = await createRegistrationQrActions(db.client({userId}), EVENT).lookup(QR_A);
+    assert.equal(result.ok, true);
+  }
+});
+
+test('token/evento inexistentes no provocan lookup amplio y el token inválido no llega a RPC', async () => {
+  const db = makeMockServer();
+  const actions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  const invalid = await actions.lookup(`AFD1:${EVENT}:${TOKEN_A}:tail`);
+  assert.equal(invalid.error, 'INVALID_QR');
+  assert.equal(db.calls.length, 0);
+
+  const otherToken = await actions.lookup(`AFD1:${EVENT}:${TOKEN_OTHER_EVENT}`);
+  assert.equal(otherToken.error, 'NOT_FOUND');
+  assert.deepEqual(db.calls[0], {name: 'lookup_registration_qr', args: {p_event: EVENT, p_qr_token: TOKEN_OTHER_EVENT}});
+});
+
+test('la repetición idéntica es idempotente; VIP sustituye precio base y consume una plaza', async () => {
+  const db = makeMockServer();
+  const firstActions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  assert.equal((await firstActions.lookup(QR_A)).ok, true);
+  const first = await firstActions.confirm(true);
+  assert.equal(first.ok, true);
+  assert.equal(first.approval.result, 'confirmed');
+  assert.equal(first.approval.price_category, 'vip');
+  assert.equal(first.approval.amount_due, 275);
+  assert.notEqual(first.approval.amount_due, db.settings.price_local + db.settings.price_vip);
+  assert.equal(db.settings.vip_used, 1);
+  const originalTimestamp = db.rows[0].confirmed_at;
+
+  const retryActions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  assert.equal((await retryActions.lookup(QR_A)).ok, true);
+  const retry = await retryActions.confirm(true);
+  assert.equal(retry.ok, true);
+  assert.equal(retry.approval.result, 'already_confirmed');
+  assert.equal(retry.approval.amount_due, 275);
+  assert.equal(db.settings.vip_used, 1);
+  assert.equal(db.rows[0].confirmed_at, originalTimestamp);
+});
+
+test('una decisión VIP distinta tras confirmar produce conflicto sin mutación', async () => {
+  const db = makeMockServer();
+  const first = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  await first.lookup(QR_A);
+  assert.equal((await first.confirm(true)).ok, true);
+  const timestamp = db.rows[0].confirmed_at;
+
+  const second = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  await second.lookup(QR_A);
+  const conflict = await second.confirm(false);
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.error, 'CONFLICT');
+  assert.equal(db.rows[0].confirmed_at, timestamp);
+  assert.equal(db.settings.vip_used, 1);
+});
+
+test('carrera mock por el último cupo VIP solo permite una aprobación', async () => {
+  const db = makeMockServer({capacity: 1});
+  const admin = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  const ops = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  await Promise.all([admin.lookup(QR_A), ops.lookup(`AFD1:${EVENT}:${TOKEN_B}`)]);
+  const results = await Promise.all([admin.confirm(true), ops.confirm(true)]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  assert.equal(results.filter((result) => result.error === 'VIP_QUOTA_EXHAUSTED').length, 1);
+  assert.equal(db.settings.vip_used, 1);
+  assert.equal(db.rows.filter((row) => row.is_vip).length, 1);
+});
+
+test('la propuesta SQL continúa fuera de migrations y es deliberadamente comment-only', () => {
+  const proposalPath = 'supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql';
+  const sql = readFileSync(proposalPath, 'utf8');
+  assert.equal(proposalPath.includes('/migrations/'), false);
+  assert.ok(sql.split('\n').every((line) => !line.trim() || line.trimStart().startsWith('--')));
+  assert.match(sql, /lookup_registration_qr/);
+  assert.match(sql, /approve_registration_qr/);
+  assert.match(sql, /numeric DEFAULT 0/);
+  assert.match(sql, /vip_used.*vip_quota/s);
+});
+
+test('la vista no puede activarse por build flag sin aprobar migration y no referencia la RPC antigua', () => {
+  const page = readFileSync('src/features/team/RegistrationQrReviewPage.tsx', 'utf8');
+  const helper = readFileSync('src/features/team/registrationQrReview.js', 'utf8');
+  const blockedPage = page.slice(
+    page.indexOf('export default function RegistrationQrReviewPage'),
+    page.indexOf('function RegistrationQrReviewEnabledPage'),
+  );
+  assert.equal(QR_REVIEW_MIGRATION_APPROVED, false);
+  assert.equal(isQrReviewEnabled('true'), false);
+  assert.match(page, /Función desactivada/);
+  assert.match(page, /confirm_explicitly|confirmExplicitly/);
+  assert.match(blockedPage, /isQrReviewEnabled/);
+  assert.doesNotMatch(blockedPage, /useTeamAccess|sb\.from|createRegistrationQrActions|\.rpc\s*\(/);
+  assert.doesNotMatch(page + helper, /\.rpc\s*\(\s*['"]confirm_participant['"]/);
+});

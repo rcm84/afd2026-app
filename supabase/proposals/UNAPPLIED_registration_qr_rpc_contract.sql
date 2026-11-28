@@ -1,0 +1,69 @@
+-- BORRADOR LOCAL / PSEUDOCÓDIGO — NO EJECUTAR; NO ES MIGRATION.
+-- No se aplicó ni publicó DDL/RLS y no se probó contra Postgres/RLS.
+-- Las funciones reales de QR no existen aún en el proyecto.
+--
+-- Metadata usada (catálogos solamente; no se leyeron filas de participantes/settings):
+-- * participants(event_id, qr_token, registration_number, full_name, status,
+--   confirmation_status, price_category, is_vip, amount_due, confirmed_at, confirmed_by).
+-- * participants.qr_token es UNIQUE. price_category permite local/general/raifd/vip.
+-- * register_participant asigna price_category: origin_kind raifd -> raifd,
+--   iglesia_local -> local, otro -> general.
+-- * inscription_settings(event_id PK, price_local, price_general, price_vip,
+--   price_raifd, vip_used, vip_quota). No hay trigger de cuota ni marca de precio configurado.
+-- * Los cuatro importes son numeric DEFAULT 0. confirm_participant crea la fila si falta;
+--   la ruta QR no la crea: si ya existe la fila del evento, un importe 0 es válido; si falta,
+--   lookup/aprobación fallan con CONFIGURATION_MISSING y no insertan defaults.
+--
+-- Firmas propuestas (no existentes):
+--   public.lookup_registration_qr(p_event uuid, p_qr_token uuid) RETURNS jsonb
+--   public.approve_registration_qr(p_event uuid, p_qr_token uuid, p_make_vip boolean) RETURNS jsonb
+--
+-- REGLAS COMUNES DE GUARD (volver a validar en cada función):
+-- * auth.uid() no es NULL y auth.jwt()->>'is_anonymous' <> 'true'.
+-- * Existe event_memberships para auth.uid() + p_event con active=true.
+-- * Existe commission_members del mismo usuario y evento enlazada a commissions del mismo
+--   evento cuyo scope sea EXACTAMENTE inscription_admin o inscription_ops.
+-- * No se usa afd_is_event_staff, afd_private.can_commission, afd_private.has_scope ni
+--   confirm_participant: los guardas genéricos dejan pasar coordinadores/personal sin scope.
+-- * SECURITY DEFINER solo con search_path vacío y nombres de tablas/funciones calificados.
+--   REVOKE EXECUTE FROM PUBLIC, anon, service_role; GRANT solo a authenticated.
+-- * Mensajes de error estables, sin QR/token, id de participante ni existencia en otro evento.
+--
+-- LOOKUP (sin mutación):
+-- 1. Aplicar el guard común.
+-- 2. SELECT exacto por participants.event_id=p_event AND participants.qr_token=p_qr_token;
+--    no leer por lote, nombre, folio, C.I. o prefijo.
+-- 3. Devolver NOT_FOUND de forma uniforme si el par exacto no existe.
+-- 4. Exigir una fila existente de inscription_settings para p_event; si falta, fallar con
+--    CONFIGURATION_MISSING. Nunca insertar una fila ni inferir precio gratis por ausencia.
+-- 5. Respuesta JSON permitida: result, registration_number, full_name, status,
+--    confirmation_status, price_category, is_vip, expected_amount_cup,
+--    vip_amount_cup, currency='CUP'. No devolver token, id, CI/contacto ni otros registros.
+-- 6. Si la fila existe, devolver el precio configurado incluso si vale 0; no confirmar ni
+--    reservar cupo al escanear.
+--
+-- APROBACIÓN (pseudocontrato; no es SQL ejecutable ni migration):
+-- 1. Aplicar de nuevo el guard común.
+-- 2. Bloquear la fila exacta de participants por evento+token FOR UPDATE; bloquear
+--    inscription_settings por event_id FOR UPDATE. Si falta la fila de configuración, fallar;
+--    no insertarla con defaults durante una aprobación.
+-- 3. Elegible solo si status='active' y confirmation_status='preinscrito'. Si ya está
+--    confirmado con el mismo is_vip solicitado, devolver already_confirmed con importe guardado
+--    sin UPDATE; si la decisión difiere, devolver CONFLICT. Otros estados: INELIGIBLE.
+-- 4. Categoría base = participants.price_category, que register_participant calcula a partir del
+--    origen. Sin VIP, precio=campo price_* correspondiente. Con VIP, categoría=vip y precio=
+--    price_vip (reemplaza, nunca suma). Todos los importes y la moneda CUP vienen del servidor.
+-- 5. La fila existente de inscription_settings es la configuración por evento. Un valor price_*
+--    de 0 en esa fila es un importe válido en CUP; no se trata como sin configurar ni se exige
+--    que sea positivo. Si la fila no existe, CONFIGURATION_MISSING: no crear settings por defecto
+--    ni suponer que cualquier categoría es gratis.
+-- 6. Si VIP: con la fila de settings bloqueada, validar vip_used/vip_quota, incrementar una sola
+--    vez y actualizar participante en la misma transacción. Si cualquier paso falla, rollback.
+-- 7. Actualizar confirmation_status, is_vip, price_category, amount_due, confirmed_at,
+--    confirmed_by. Respuesta mínima: result, registration_number, confirmation_status,
+--    price_category, is_vip, amount_due, currency='CUP'.
+--
+-- PRUEBAS PENDIENTES EN ENTORNO APROBADO: dos usuarios compitiendo por el último cupo,
+-- reintento tras respuesta perdida, decisión VIP distinta después de confirmar, guard para anon,
+-- coordinator/staff sin scope, evento incorrecto, estado cancelado, categoría/importe y grants.
+-- Los mocks locales no sustituyen estas pruebas ni demuestran RLS.
