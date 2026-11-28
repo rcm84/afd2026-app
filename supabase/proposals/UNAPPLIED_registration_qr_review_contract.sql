@@ -31,16 +31,20 @@
 -- id interno, C.I., WhatsApp/teléfono, iglesia, provincia, hospedaje ni registros adicionales.
 -- Lista permitida propuesta: registration_number, full_name, status, confirmation_status,
 -- price_category, is_vip, expected_amount_cup, vip_amount_cup y currency='CUP'.
--- Lookup exige una fila inscription_settings existente para el evento: un precio 0 en esa
--- fila es válido; si falta, fallar con CONFIGURATION_MISSING, sin crear settings/defaults.
+-- Lookup exige una fila inscription_settings existente y señal explícita para la tarifa base
+-- y la opción VIP. Precio 0 es válido solo si su señal demuestra configuración intencional;
+-- requisito: marcador explícito por tarifa, no inferencia desde la fila o DEFAULT 0.
+-- DEFAULT 0 sin señal, precio ausente o fila ausente => CONFIGURATION_MISSING. No crear settings
+-- ni defaults. La estructura disponible no distingue hoy el cero explícito del cero por default.
 --
 -- Aprobación: volver a resolver por el mismo par evento+token; no aceptar participant_id,
 -- amount_due ni categoría desde el cliente. Permitir únicamente status='active' y
 -- confirmation_status='preinscrito'. Confirmación, is_vip, price_category, amount_due,
 -- confirmed_at y confirmed_by deben actualizarse de forma transaccional.
--- El precio se deriva de la fila de configuración CUP existente en servidor: 0 es válido;
--- sin fila, fallar y no asumir que el evento/categoría es gratis. VIP sustituye a la tarifa de
--- origen, no se suma. Validar cupo VIP con serialización/lock del recurso autoritativo.
+-- El precio se deriva en servidor, pero la existencia de la fila no basta: revalidar la señal
+-- explícita por tarifa bajo lock. Cero es válido solo si está marcado; ausencia de fila, señal o
+-- precio => CONFIGURATION_MISSING y sin defaults. VIP sustituye a la tarifa de origen, no se suma.
+-- Validar cupo VIP con serialización/lock del recurso autoritativo.
 -- La interfaz actual consulta inscription_settings.vip_used, vip_quota, price_local,
 -- price_general, price_vip y price_raifd, pero el baseline SQL y el mantenimiento autoritativo
 -- de esos valores deben verificarse antes de escribir una función real.
@@ -49,8 +53,8 @@
 -- todos los objetos, validar los permisos dentro de cada función y otorgar EXECUTE solo a
 -- authenticated; retirar PUBLIC/anon y denegar también sesiones authenticated anónimas.
 -- No crear política que abra lectura general de participants para hacer un lookup puntual.
--- El RPC antiguo confirm_participant debe endurecerse con la misma autorización/validaciones
--- o revocarse después de migrar llamadores; el flujo QR no debe invocarlo.
+-- El flujo QR no debe invocarlo: no llamar al RPC antiguo confirm_participant ni modificarlo. Cualquier
+-- hardening/revocación de esa vía queda fuera de alcance y requiere un cambio/autorización aparte.
 --
 -- Pruebas RLS/funcionales que deben agregarse y ejecutarse luego en proyecto de pruebas aislado:
 -- 1) Denegar anon y authenticated con is_anonymous=true.
@@ -59,14 +63,20 @@
 -- 3) Permitir solo inscription_admin/inscription_ops activos del evento correcto.
 -- 4) Lookup exacto devuelve como máximo una fila y la lista permitida; sin token ni PII privada.
 -- 5) Rechazar evento/token no coincidente sin revelar si el token existe en otro evento.
--- 6) Probar status/confirmation_status no elegibles, tarifa por categoría, VIP que reemplaza
---    tarifa, cuota agotada sin escritura parcial, competencia por última plaza e idempotencia.
+-- 6) Probar precio 0 con señal explícita, DEFAULT 0 sin señal, configuración ausente,
+--    status/confirmation_status no elegibles, tarifa por categoría, VIP que reemplaza tarifa,
+--    cuota agotada sin escritura parcial, competencia por última plaza e idempotencia.
 -- 7) Probar que la vía antigua confirm_participant no mantiene acceso más amplio.
 -- 8) Regresión de get_checkin_manifest, submit_checkin y cola offline sin modificaciones.
 --
 -- Bloqueos verificados antes de cualquier SQL ejecutable:
 -- * list_migrations devolvió migrations: []; el repo tampoco contiene la base 001,
 --   por lo que no hay una baseline aplicada/aprobada verificable.
+-- * El snapshot estructural local es parcial y no aprobado: muestra los cuatro precios como
+--   numeric(12,2) NOT NULL DEFAULT 0, sin marcador explícito en su inventario. No es baseline
+--   ejecutable y no permite inferir si un cero era intencional.
+-- * No hay entorno local Supabase gratuito listo (Docker, CLI y supabase/config.toml ausentes);
+--   RLS/runtime no puede probarse aquí. No se conecta a producción para sustituir esa prueba.
 -- * La lectura de catálogos confirmó que confirm_participant y afd_is_event_staff son
 --   SECURITY DEFINER, owner postgres, search_path=public y EXECUTE para PUBLIC/anon/
 --   authenticated/service_role. confirm_participant solo llama afd_is_event_staff;
@@ -91,8 +101,11 @@
 --   posterior recuperó sus siete funciones asociadas mediante pg_get_functiondef. Esta instancia
 --   no tiene pg_get_event_triggerdef; no se inventó DDL a partir de esos cuerpos.
 -- Por estos bloqueos, el archivo debe permanecer comment-only; no representa una
--- implementación lista para ejecutar ni una verificación de seguridad/RLS.
+-- implementación lista para ejecutar ni una verificación de seguridad/RLS. Una migration futura
+-- requiere baseline completa/aprobada y señal explícita por tarifa (o representación equivalente
+-- sin default ambiguo), además de entorno aislado completo para probar seguridad/concurrencia.
 --
 -- No copiar este archivo a supabase/migrations ni usarlo como migración. Hace falta recuperar
 -- y aprobar el esquema base ausente, confirmar inscription_settings/trigger/cuota y revisar
--- el cuerpo/grants de funciones existentes antes de escribir SQL ejecutable.
+-- el cuerpo/grants de funciones existentes y el mecanismo explícito de configuración por tarifa
+-- antes de escribir SQL ejecutable.
