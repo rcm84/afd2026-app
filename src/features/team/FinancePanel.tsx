@@ -21,12 +21,6 @@ export default function FinancePanel() {
     access.value ? `finance:${access.value.eventId}` : null,
     async () => {
       const ev = await event();
-      const {data: parts, error: pe} = await sb
-        .from('participants')
-        .select('amount_due,confirmation_status,is_vip,price_category')
-        .eq('event_id', ev.id)
-        .eq('confirmation_status', 'confirmado');
-      if (pe) throw pe;
       const {data: bookSales, error: be} = await sb.from('book_sales').select('amount').eq('event_id', ev.id);
       if (be) throw be;
       const {data: impartidores, error: ie} = await sb
@@ -35,16 +29,15 @@ export default function FinancePanel() {
         .eq('event_id', ev.id)
         .order('created_at', {ascending: false});
       if (ie) throw ie;
-      return {ev, parts: parts || [], bookSales: bookSales || [], impartidores: impartidores || []};
+      return {ev, bookSales: bookSales || [], impartidores: impartidores || []};
     },
     {cache: false},
   );
 
   const totals = useMemo(() => {
-    const inscription = (data.value?.parts || []).reduce((a, p) => a + Number(p.amount_due || 0), 0);
     const books = (data.value?.bookSales || []).reduce((a, s) => a + Number(s.amount || 0), 0);
     const speakers = (data.value?.impartidores || []).reduce((a, i) => a + Number(i.amount || 0), 0);
-    return {inscription, books, speakers, grand: inscription + books + speakers, confirmed: data.value?.parts?.length || 0};
+    return {books, speakers, partial: books + speakers};
   }, [data.value]);
 
   async function addSpeaker(e) {
@@ -86,13 +79,14 @@ export default function FinancePanel() {
   return (
     <main className="page">
       <Heading title="Comisión finanzas">
-        Totales automáticos de inscripción confirmada y venta de libros, más impartidores manuales.
+        Inscripción solo se incluirá cuando el backend permita verificar el pago; libros e impartidores conservan su lógica actual.
       </Heading>
 
       <div className="grid-cards mb-4">
         <Card>
-          <p className="eyebrow">Inscripción ({totals.confirmed} conf.)</p>
-          <h2>{money(totals.inscription)}</h2>
+          <p className="eyebrow">Inscripción</p>
+          <h2>No calculado</h2>
+          <p className="muted">El modelo local no registra estado de pago. No se cuentan preinscripciones ni se infiere pago a partir de una confirmación; falta un campo o contrato backend de pagos, con desglose por categoría.</p>
         </Card>
         <Card>
           <p className="eyebrow">Venta de libros</p>
@@ -103,8 +97,8 @@ export default function FinancePanel() {
           <h2>{money(totals.speakers)}</h2>
         </Card>
         <Card>
-          <p className="eyebrow">TOTAL 3 días</p>
-          <h2>{money(totals.grand)}</h2>
+          <p className="eyebrow">Subtotal disponible · sin inscripción</p>
+          <h2>{money(totals.partial)}</h2>
         </Card>
       </div>
 

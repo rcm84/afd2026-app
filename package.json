@@ -11,6 +11,7 @@
     "check": "tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "test:unit": "node --test tests/*.test.mjs",
     "types:db": "node scripts/generate-types.cjs"
   },
   "dependencies": {

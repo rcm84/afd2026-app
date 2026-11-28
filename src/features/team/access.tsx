@@ -27,8 +27,8 @@ export async function teamAccess(){
  const scopes=new Set(commissions.map(c=>c.scope));
  const booksAdmin=coordinator||scopes.has('books_admin');
  const booksSell=coordinator||scopes.has('books_sell');
- const inscriptionAdmin=coordinator||scopes.has('inscription_admin');
- const inscriptionOps=coordinator||scopes.has('inscription_ops');
+ const inscriptionAdmin=!coordinator&&scopes.has('inscription_admin');
+ const inscriptionOps=!coordinator&&scopes.has('inscription_ops');
  const financeAdmin=coordinator||scopes.has('finance_admin');
  const financeOps=coordinator||scopes.has('finance_ops');
  const specialized=new Set(['books_admin','books_sell','inscription_admin','inscription_ops','finance_admin','finance_ops','raifd']);
