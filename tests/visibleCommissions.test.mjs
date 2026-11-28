@@ -9,15 +9,68 @@ const {outputText} = ts.transpileModule(source, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext},
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
-const {commissionsForTeamDirectory} = await import(moduleUrl);
+const {
+  VISIBLE_COMMISSION_SCOPES,
+  commissionDirectoryRows,
+  commissionsForTeamDirectory,
+  isVisibleCommissionScope,
+} = await import(moduleUrl);
 
-test('the team commission directory never surfaces deleted food or transport scopes', () => {
+const expectedScopes = [
+  'books_admin',
+  'books_sell',
+  'finance_admin',
+  'finance_ops',
+  'inscription_admin',
+  'inscription_ops',
+  'lodging',
+  'raifd',
+];
+
+test('the frontend allowlist contains exactly the eight approved commission scopes', () => {
+  assert.deepEqual([...VISIBLE_COMMISSION_SCOPES], expectedScopes);
+  for (const scope of expectedScopes) assert.equal(isVisibleCommissionScope(scope), true);
+  for (const scope of ['general', 'registration', 'books', 'food', 'transport', 'unknown']) {
+    assert.equal(isVisibleCommissionScope(scope), false);
+  }
+});
+
+test('the directory omits all eleven general rows and the registration/Inscripciones row', () => {
   const rows = [
-    {id: 'lodging', scope: 'lodging'},
-    {id: 'food', scope: 'food'},
-    {id: 'transport', scope: 'transport'},
-    {id: 'finance', scope: 'finance_admin'},
+    ...expectedScopes.map((scope, index) => ({id: `allowed-${index}`, scope})),
+    ...Array.from({length: 11}, (_, index) => ({id: `general-${index + 1}`, scope: 'general'})),
+    {id: 'registration-inscripciones', scope: 'registration', name: 'Inscripciones'},
   ];
 
-  assert.deepEqual(commissionsForTeamDirectory(rows).map((row) => row.id), ['lodging', 'finance']);
+  const visible = commissionsForTeamDirectory(rows);
+  assert.deepEqual(visible.map((row) => row.id), expectedScopes.map((_, index) => `allowed-${index}`));
+  assert.equal(visible.some((row) => row.name === 'Inscripciones'), false);
+});
+
+test('directory UI mapping preserves allowed commission data and attaches only its visible members', () => {
+  const cards = commissionDirectoryRows(
+    [
+      {id: 'books-admin', scope: 'books_admin', name: 'Libros · administración', description: 'Inventario'},
+      {id: 'hidden-registration', scope: 'registration', name: 'Inscripciones', description: 'No mostrar'},
+    ],
+    [
+      {commission_id: 'books-admin', user_id: 'u-owner', role: 'lead'},
+      {commission_id: 'books-admin', user_id: 'missing-user', role: 'member'},
+      {commission_id: 'hidden-registration', user_id: 'u-hidden', role: 'lead'},
+    ],
+    new Map([['u-owner', 'Ana Pérez']]),
+  );
+
+  assert.deepEqual(cards, [
+    {
+      id: 'books-admin',
+      scope: 'books_admin',
+      name: 'Libros · administración',
+      description: 'Inventario',
+      members: [
+        {commission_id: 'books-admin', user_id: 'u-owner', role: 'lead', name: 'Ana Pérez'},
+        {commission_id: 'books-admin', user_id: 'missing-user', role: 'member', name: 'Sin perfil · missing-'},
+      ],
+    },
+  ]);
 });
