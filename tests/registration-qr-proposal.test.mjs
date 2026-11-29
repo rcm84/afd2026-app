@@ -1,90 +1,108 @@
-// Valida que el borrador local cubra los requisitos acordados y permanezca inerte.
-// No ejecuta ni valida funciones SQL, grants o RLS del backend real.
+// Comprobaciones estáticas y documentales. No ejecutan ni validan SQL, PostgreSQL, RLS o grants reales.
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-const docPath = 'docs/proposals/UNAPPLIED_registration_qr_review_contract.md';
-const sqlPath = 'supabase/proposals/UNAPPLIED_registration_qr_review_contract.sql';
-const doc = readFileSync(docPath, 'utf8');
-const sql = readFileSync(sqlPath, 'utf8');
+const statusPath = 'docs/proposals/UNAPPLIED_registration_qr_implementation_status.md';
+const contractPath = 'docs/proposals/UNAPPLIED_registration_qr_review_contract.md';
+const proposalPath = 'supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql';
+const historicalPath = 'supabase/proposals/UNAPPLIED_registration_qr_review_contract.sql';
+const status = readFileSync(statusPath, 'utf8');
+const contract = readFileSync(contractPath, 'utf8');
+const sql = readFileSync(proposalPath, 'utf8');
+const historicalSql = readFileSync(historicalPath, 'utf8');
+const sqlBody = sql.replace(/--[^\n]*/g, ' ');
+const lookup = sql.match(/CREATE FUNCTION public\.lookup_registration_qr\([\s\S]*?END;\n\$function\$;/)?.[0] || '';
+const approval = sql.match(/CREATE FUNCTION public\.approve_registration_qr\([\s\S]*?END;\n\$function\$;/)?.[0] || '';
 
-test('propuesta QR está marcada como no aplicada y no está en migrations', () => {
-  assert.match(doc, /BORRADOR LOCAL[\s\S]*NO APLICADO/i);
-  assert.match(sql.split('\n')[0], /PROPUESTA NO APLICADA — NO EJECUTAR/i);
-  assert.equal(sqlPath.includes('/migrations/'), false);
-  assert.ok(sql.split('\n').every((line) => !line.trim() || line.trimStart().startsWith('--')));
+const flags = [
+  'price_local_configured',
+  'price_general_configured',
+  'price_raifd_configured',
+  'price_vip_configured',
+];
+
+test('estado documental: PR #9 fusionada y flags aplicados según confirmación del propietario', () => {
+  assert.match(status, /PR #9[\s\S]*fusionada a `main`/);
+  assert.match(status, /871d6b347a26f8c5bfdf23a3ab14fc2c38b37374/);
+  assert.match(status, /60a057bcd09519458cb4bad24f54d49f0a6270f2/);
+  assert.match(status, /registration_price_configuration_flags` se aplicó correctamente/);
+  assert.match(status, /boolean NOT NULL DEFAULT false/);
+  assert.match(status, /filas históricas siguen en `false`/);
+  assert.match(status, /no hubo backfill ni ningún otro DDL/);
+  assert.match(status, /no se llamó a Supabase ni se ejecutó SQL/);
+  for (const flag of flags) assert.ok(status.includes(flag), `${flag} must be documented`);
 });
 
-test('lookup se limita al par exacto evento + token y autoriza solo scopes de Inscripción', () => {
-  assert.match(doc, /participants\.event_id = p_event AND participants\.qr_token = p_qr_token/);
-  assert.match(doc, /inscription_admin.*inscription_ops/s);
-  assert.match(doc, /Existe `event_memberships` para ese usuario y ese evento con `active=true`/);
-  assert.match(doc, /`commission_members`.*`commissions\.scope`.*`inscription_admin`.*`inscription_ops`/s);
-  assert.match(doc, /`staff` o `coordinator`, por sí solo, no concede acceso/);
-  assert.match(doc, /Membresía de evento inactiva/);
-  assert.match(doc, /Miembro activo de `general`/);
-  assert.match(doc, /Rol SQL `anon`/);
-  assert.match(doc, /autenticada anónima/);
+test('borrador tiene dos RPC nuevas, queda en proposals y no contiene DDL de tabla/policies', () => {
+  assert.match(sql.split('\n')[0], /NO EJECUTAR SIN REVISIÓN Y AUTORIZACIÓN EXPLÍCITA/i);
+  assert.equal(proposalPath.includes('/migrations/'), false);
+  assert.ok(lookup && approval, 'both proposed function bodies must be present');
+  assert.equal((sqlBody.match(/CREATE FUNCTION public\./g) || []).length, 2);
+  assert.doesNotMatch(sqlBody, /\bALTER\s+TABLE\b|\bCREATE\s+TABLE\b|\bCREATE\s+POLICY\b|\bALTER\s+POLICY\b/i);
+  assert.doesNotMatch(sqlBody, /confirm_participant|get_checkin_manifest|submit_checkin/i);
+  assert.doesNotMatch(sqlBody, /\bADD\s+COLUMN\b/i);
+  assert.match(status, /no se agregaron a `supabase\/migrations`/);
+  assert.match(contract, /permanece sin aplicar/);
 });
 
-test('respuesta y aprobación minimizan datos y validan estado, cuota y tarifa en servidor', () => {
-  assert.match(doc, /No devuelve `id`, `qr_token`, C\.I\., WhatsApp\/teléfono/);
-  assert.match(doc, /confirmation_status='preinscrito'/);
-  assert.match(doc, /valid[aá] el cupo VIP bajo concurrencia/i);
-  assert.match(doc, /VIP configurada sustituye a la tarifa de categoría/);
-  assert.match(doc, /no se mutan/i);
-});
-
-test('bloqueos de baseline y permisos se documentan sin declarar cobertura RLS real', () => {
-  assert.match(doc, /`list_migrations` devolvió `migrations: \[\]`/);
-  assert.match(doc, /`confirm_participant` y `afd_is_event_staff` son `SECURITY DEFINER`/);
-  assert.match(doc, /`participants_staff_select`, `participants_staff_update` y `participants_staff_insert`.*`PUBLIC`/s);
-  assert.match(doc, /cuerpo real de `confirm_participant` solo valida `afd_is_event_staff\(p_event\)`/);
-  assert.match(doc, /cualquier `staff` o `coordinator` activo del evento/);
-  assert.match(doc, /no verifica `inscription_admin`\/`inscription_ops`/);
-  assert.match(doc, /`participants_qr_token_key UNIQUE \(qr_token\)`/);
-  assert.match(doc, /`inscription_settings_pkey PRIMARY KEY \(event_id\)`/);
-  assert.match(doc, /se recuperaron cuerpos de las funciones.*constraints.*índices.*triggers.*policies.*grants/i);
-  assert.match(doc, /event triggers.*solo por metadatos.*no se inventó DDL/i);
-  assert.match(doc, /no hay trigger por fila sobre `inscription_settings`/i);
-  assert.match(doc, /no contiene cuerpos ejecutables de RPC/i);
-  assert.match(sql, /el archivo debe permanecer comment-only/i);
-  assert.match(sql, /no representa una[\s\S]*implementación lista para ejecutar/i);
-  assert.match(doc, /no evidencia de seguridad del backend actual/i);
-});
-
-test('el borrador añade cuatro flags default false y deja pendientes los cuerpos RPC', () => {
-  const status = readFileSync('docs/proposals/UNAPPLIED_registration_qr_implementation_status.md', 'utf8');
-  const rpcSql = readFileSync('supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql', 'utf8');
-  assert.match(rpcSql, /ALTER TABLE public\.inscription_settings/);
-  for (const flag of [
-    'price_local_configured',
-    'price_general_configured',
-    'price_raifd_configured',
-    'price_vip_configured',
-  ]) {
-    assert.match(rpcSql, new RegExp(`ADD COLUMN IF NOT EXISTS ${flag} boolean NOT NULL DEFAULT false`));
-    assert.ok(status.includes(flag), `${flag} must be documented`);
+test('ambas funciones exigen usuario autenticado y scope exacto en el mismo evento', () => {
+  for (const body of [lookup, approval]) {
+    assert.match(body, /auth\.uid\(\)/);
+    assert.match(body, /auth\.jwt\(\).*is_anonymous/);
+    assert.match(body, /event_memberships/);
+    assert.match(body, /em\.active IS TRUE/);
+    assert.match(body, /commission_members/);
+    assert.match(body, /commissions/);
+    assert.match(body, /cm\.event_id = p_event/);
+    assert.match(body, /c\.event_id = p_event/);
+    assert.match(body, /scope IN \('inscription_admin', 'inscription_ops'\)/);
   }
-  assert.match(rpcSql, /filas previas quedan sin configurar/);
-  assert.match(rpcSql, /no reciben backfill/i);
-  assert.doesNotMatch(rpcSql, /UPDATE\s+public\.inscription_settings/i);
-  assert.match(rpcSql, /p_make_vip=false[\s\S]*flag correspondiente no es TRUE[\s\S]*price_\*/);
-  assert.match(rpcSql, /p_make_vip=true[\s\S]*price_vip_configured IS TRUE[\s\S]*price_vip/);
-  assert.match(rpcSql, /VIP sustituye la tarifa base/);
-  assert.match(rpcSql, /Idempotencia antes de exigir flags\/precio/);
-  assert.match(rpcSql, /sin baseline completa[\s\S]*no inventar[\s\S]*cuerpos/);
-  assert.doesNotMatch(rpcSql, /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION/i);
-  assert.match(status, /No son pruebas de PostgreSQL ni de RLS/i);
+  assert.match(approval, /FOR SHARE OF em/);
+  assert.match(approval, /FOR SHARE OF cm, c/);
+  assert.match(contract, /No hay bypass por staff genérico/);
 });
 
-test('propuesta no reutiliza el manifiesto ni la mutación amplia para el flujo QR', () => {
-  assert.match(doc, /El flujo nuevo no debe llamar esa RPC/);
-  assert.match(doc, /No se alteran las políticas existentes de Check-in/);
-  assert.match(sql, /el flujo QR no debe invocarlo/i);
-  assert.match(sql, /get_checkin_manifest, submit_checkin y cola offline sin modificaciones/);
+test('lookup es exacto, de solo lectura y proyecta solo campos permitidos', () => {
+  assert.match(lookup, /p\.event_id = p_event[\s\S]*p\.qr_token = p_qr_token/);
+  assert.doesNotMatch(lookup, /SELECT\s+p\.\*/i);
+  assert.doesNotMatch(lookup, /\b(INSERT|UPDATE|DELETE)\b/i);
+  const returned = lookup.slice(lookup.indexOf('RETURN pg_catalog.jsonb_build_object'));
+  for (const field of [
+    'registration_number', 'full_name', 'status', 'confirmation_status', 'price_category',
+    'is_vip', 'expected_amount_cup', 'vip_amount_cup', 'currency',
+  ]) assert.ok(returned.includes(`'${field}'`), `${field} should be an approved response field`);
+  assert.doesNotMatch(returned, /'id'|'qr_token'|'carnet_identidad'|'whatsapp'|'phone'/i);
+  assert.match(contract, /El lookup no escribe ni confirma/);
+});
+
+test('aprobación requiere preinscripción activa, precios con flags, cuota bloqueada e idempotencia', () => {
+  assert.match(approval, /FOR UPDATE/);
+  assert.match(approval, /status IS DISTINCT FROM 'active'[\s\S]*confirmation_status IS DISTINCT FROM 'preinscrito'/);
+  for (const flag of flags) assert.ok(approval.includes(flag), `${flag} must guard a price`);
+  assert.match(approval, /IF p_make_vip IS TRUE THEN[\s\S]*price_vip_configured[\s\S]*price_vip[\s\S]*vip_used[\s\S]*vip_quota/);
+  assert.match(approval, /already_confirmed[\s\S]*CONFLICT/);
+  assert.match(approval, /GET DIAGNOSTICS v_rows = ROW_COUNT/);
+  assert.match(contract, /sin `UPDATE` ni consumo extra de cuota/);
+  assert.match(contract, /VIP.*reemplaza/i);
+});
+
+test('documentación distingue snapshot parcial, ausencia de event triggers y falta de prueba PostgreSQL/RLS', () => {
+  assert.match(status, /instantánea previa a la migración/);
+  assert.match(status, /siete event triggers/);
+  assert.match(status, /No validan sintaxis\/ejecución en PostgreSQL, RLS, grants efectivos/);
+  assert.match(contract, /inventario parcial, no una baseline aprobada/);
+  assert.match(contract, /No prueban PostgreSQL, RLS, grants reales/);
+  const snapshotReadme = readFileSync('supabase/snapshots/README.md', 'utf8');
+  assert.match(snapshotReadme, /históricos al 2026-11-28/);
+  assert.match(snapshotReadme, /filas históricas siguen `false`/);
+  assert.match(snapshotReadme, /bloquea evaluar o aplicar DDL ejecutable/);
+});
+
+test('SQL anterior queda comment-only y remite a la propuesta vigente', () => {
+  assert.ok(historicalSql.split('\n').every((line) => !line.trim() || line.trimStart().startsWith('--')));
+  assert.match(historicalSql, /UNAPPLIED_registration_qr_rpc_contract\.sql/);
 });
 
 test('no hay copia ejecutable del esquema de abonos/pagos en ninguna migration', () => {
@@ -100,9 +118,9 @@ test('no hay copia ejecutable del esquema de abonos/pagos en ninguna migration',
   };
   visit(migrationsDir);
   for (const file of files) {
-    const sqlBody = readFileSync(file, 'utf8')
+    const migrationBody = readFileSync(file, 'utf8')
       .replace(/--[^\n]*/g, ' ')
       .replace(/\/\*[\s\S]*?\*\//g, ' ');
-    assert.doesNotMatch(sqlBody, /\bparticipant_payment_entries\b/i, `${file} must not contain the unapplied payment-entry schema`);
+    assert.doesNotMatch(migrationBody, /\bparticipant_payment_entries\b/i, `${file} must not contain the unapplied payment-entry schema`);
   }
 });

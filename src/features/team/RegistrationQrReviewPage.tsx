@@ -45,7 +45,7 @@ function RegistrationQrReviewDisabledPage() {
       <Heading title="Revisión QR de Inscripción">Comisión Inscripción</Heading>
       <Card>
         <h2>Función desactivada</h2>
-        <p>La pantalla QR no consulta ni confirma registros todavía. La activación requiere una baseline completa/aprobada, una migración con las RPC nuevas y autorización. El servidor deberá exigir una marca de configuración explícita por tarifa: 0 CUP solo será válido cuando esa tarifa esté marcada como configurada. Si faltan la configuración o el precio, bloqueará sin crear defaults.</p>
+        <p>La pantalla QR no consulta ni confirma registros todavía. Los cuatro flags de configuración de precios ya están aplicados; las filas históricas continúan sin configurar (`false`). La activación requiere revisar el catálogo, aprobar/aplicar las RPC nuevas y autorizar la activación. El servidor deberá exigir el flag de la tarifa elegida: 0 CUP solo será válido cuando esté marcada como configurada; si faltan esa configuración o el precio, bloqueará sin crear defaults.</p>
         <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
         <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
       </Card>
@@ -256,7 +256,7 @@ function RegistrationQrReviewEnabledPage() {
         <Heading title="Revisión QR de Inscripción">Comisión Inscripción</Heading>
         <Card>
           <h2>Función desactivada</h2>
-          <p>La pantalla QR no consulta ni confirma registros todavía. Falta aprobar y aplicar una migración con las RPC nuevas y autorizar su activación. El servidor deberá exigir settings existentes para el evento (un precio CUP de 0 es válido) y bloquear si faltan; nunca creará defaults.</p>
+          <p>La pantalla QR no consulta ni confirma registros todavía. Los flags de precios existen, pero falta revisar y aprobar las RPC nuevas, aplicarlas y autorizar la activación. El servidor exigirá settings y el flag de la tarifa elegida (un precio configurado de 0 CUP es válido); bloqueará si faltan y nunca creará defaults.</p>
           <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
           <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
         </Card>

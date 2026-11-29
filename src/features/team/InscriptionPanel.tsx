@@ -158,7 +158,7 @@ export default function InscriptionPanel() {
     e.preventDefault();
     if (!isAdmin || !data.value) return;
     if (!priceConfigSchemaAvailable) {
-      setStatus('No se puede guardar la configuración explícita: falta aplicar el esquema pendiente de los flags de precios.');
+      setStatus('No se puede guardar: el backend no expone los flags de configuración explícita; los precios quedan en solo lectura.');
       return;
     }
     setBusy(true);
@@ -420,7 +420,7 @@ export default function InscriptionPanel() {
           </p>
           <p className="muted">Al marcar VIP, el precio VIP sustituye al precio de la categoría; no se suma.</p>
           {priceConfigSchemaAvailable === false && (
-            <p role="alert">El esquema todavía no incluye los flags de configuración por categoría. Los importes se muestran en solo lectura hasta que las columnas propuestas estén disponibles en el backend.</p>
+            <p role="alert">No se pudieron leer los flags de configuración por categoría. Los importes se muestran en solo lectura hasta que el backend vuelva a exponerlos.</p>
           )}
           <p className="muted">Cada tarifa debe marcarse por separado como configurada. Un importe de 0 CUP es válido solo si su casilla está marcada.</p>
           <form className="stack" onSubmit={savePrices}>

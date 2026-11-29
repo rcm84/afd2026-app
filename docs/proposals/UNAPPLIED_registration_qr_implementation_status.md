@@ -1,40 +1,46 @@
 # AFD2026 — Estado local del QR de Inscripción
 
-- **Rama:** `feature/afd2026-registration-qr-config-guard-2026-11-28`
-- **Base registrada en la propuesta anterior:** `a5654146b4aa33dac050d999f5b9518c76764496` — merge de [PR #7](https://github.com/rcm84/afd2026-app/pull/7) a `main`.
-- **Estado actual de esta entrega:** borrador SQL revisable en `supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql`, presentado mediante un PR de revisión con preview de Cloudflare. Propone cuatro columnas configuradas con `DEFAULT false`; no se ejecutó ni aplicó SQL ni se modificó Supabase. Este PR no se fusiona ni despliega a producción. La UI QR sigue bloqueada.
+## Estado confirmado
 
-## Esquema conocido y límites
+- **Rama de trabajo local:** `feature/afd2026-registration-qr-rpc-review-2026-11-29`, creada desde `main` en `871d6b347a26f8c5bfdf23a3ab14fc2c38b37374`.
+- **PR #9:** fusionada a `main`; su commit de trabajo `60a057bcd09519458cb4bad24f54d49f0a6270f2` es padre del merge. La interfaz de precios y los cuatro flags están en el árbol actual de `main`, verificados localmente tras actualizar solo la referencia Git.
+- **Fuentes públicas:** [PR #9](https://github.com/rcm84/afd2026-app/pull/9), [merge commit en main](https://github.com/rcm84/afd2026-app/commit/871d6b347a26f8c5bfdf23a3ab14fc2c38b37374), [rama main](https://github.com/rcm84/afd2026-app/tree/main).
+- **Migración de flags:** según la confirmación del propietario del 2026-11-29, `registration_price_configuration_flags` se aplicó correctamente al proyecto existente `afd2026`. Se verificaron `price_local_configured`, `price_general_configured`, `price_raifd_configured` y `price_vip_configured` como `boolean NOT NULL DEFAULT false`. Las filas históricas siguen en `false`; no hubo backfill ni ningún otro DDL.
+- **Alcance de esta tarea:** no se llamó a Supabase ni se ejecutó SQL. Tampoco se creó una rama/proyecto Supabase. No se hizo push, PR, merge ni deploy. La propuesta de funciones sigue pendiente de revisión y autorización explícita del propietario. Una RPC es una función PostgreSQL dentro del proyecto existente `afd2026`, no una rama/proyecto Supabase aparte; no se afirma que la función por sí sola genere costo adicional.
 
-El inventario local `supabase/snapshots/RECONSTRUCTED_afd2026_schema_2026-11-28.json` es parcial, no aprobado y no aplicable. Muestra `public.inscription_settings` con `price_local`, `price_general`, `price_raifd` y `price_vip` como `numeric(12,2) NOT NULL DEFAULT 0`, además de `event_id`, `vip_used` y `vip_quota`. No hay flags de configuración en ese inventario. La rama no contiene la baseline SQL completa (`001` falta); siguen sin recuperarse algunas definiciones de catálogo. No se usó el snapshot como sustituto de esa baseline.
+## PR #9: qué quedó en main
 
-No hay entorno local Supabase preparado (Docker, Supabase CLI y `supabase/config.toml` no están disponibles). No se inició ni conectó una base de datos. Por tanto, no se validó compilación SQL, RLS, grants reales, transacciones ni concurrencia.
+El panel `src/features/team/InscriptionPanel.tsx` usa `registrationPriceConfig.js`, muestra una casilla independiente por tarifa y persiste cada flag con el importe. Los permisos de edición de precios continúan limitados a `inscription_admin`; el importe `0 CUP` solo representa una tarifa configurada cuando su casilla está marcada. La interfaz de precios ya está fusionada.
 
-## Decisión incorporada al borrador
+La revisión QR **no** quedó activada. `QR_REVIEW_MIGRATION_APPROVED` sigue en `false`, y la pantalla no llama a las funciones nuevas. La función antigua `confirm_participant` permanece fuera de esta propuesta y no se endureció ni se reutiliza.
 
-Se proponen estos indicadores, todos `boolean NOT NULL DEFAULT false`:
+## Borrador nuevo para revisión
 
-| Tarifa | Importe existente | Indicador propuesto |
-|---|---|---|
-| Local | `price_local` | `price_local_configured` |
-| General | `price_general` | `price_general_configured` |
-| RAIFD | `price_raifd` | `price_raifd_configured` |
-| VIP | `price_vip` | `price_vip_configured` |
+[`supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql`](../../supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql) contiene `CREATE FUNCTION` concreto para:
 
-Las filas que ya existían quedan en `false`; no hay backfill ni se interpreta retrospectivamente un cero como intencional. Para una aprobación normal se exige el flag de la categoría base (`local`, `general` o `raifd`) y se usa ese importe. Si el operador elige VIP, se exige `price_vip_configured=true` y se usa `price_vip`; VIP reemplaza la tarifa base y no requiere sumar ni aplicar el importe base. En ambos casos, `0 CUP` es válido únicamente cuando el flag aplicable es `true`; un flag falso, nulo o ausente bloquea con `CONFIGURATION_MISSING`.
+1. `lookup_registration_qr(p_event, p_qr_token)`: verifica autorización estricta y hace únicamente la igualdad exacta evento + token; devuelve lista mínima, sin token, ID interno, C.I. ni contacto; no actualiza filas.
+2. `approve_registration_qr(p_event, p_qr_token, p_make_vip)`: operación separada para el toque explícito; vuelve a autorizar, bloquea participante y settings, exige participante activo/preinscrito, calcula el precio en CUP desde flag e importe, serializa la cuota VIP e implementa retry idempotente/conflicto por decisión distinta.
 
-El panel local de precios ahora presenta una casilla explícita por categoría, incluida VIP; cambiar un importe por sí solo no activa ningún flag y cada casilla se persiste independientemente. El guardado continúa limitado a `inscription_admin`; `inscription_ops` no puede editar precios. La lectura conserva compatibilidad con un backend sin las columnas nuevas, pero en ese caso el panel muestra precios en solo lectura y bloquea guardado. Como los flags siguen siendo una propuesta no aplicada, la escritura real queda bloqueada hasta que una fuente de esquema completa y aprobada incorpore esas columnas. No se modificaron grants ni policies. La pantalla QR continúa desactivada.
+Los cuerpos están solo bajo `supabase/proposals`; no se agregaron a `supabase/migrations`. El archivo también propone owner `postgres`, `search_path` vacío y `EXECUTE` solo para `authenticated`; son decisiones explícitas del borrador, no permisos ya desplegados para estas RPC inexistentes. No se modifica RLS, `confirm_participant`, Check-in ni la escritura de precios.
 
-## Contrato de QR que se conserva
+## Base conocida y límites
 
-- Resolver solo la igualdad exacta `participants.event_id = p_event AND participants.qr_token = p_qr_token`; no buscar por lote, nombre, folio, C.I. o prefijo.
-- El escaneo solo consulta. La aprobación ocurre únicamente tras una acción explícita separada.
-- Cada RPC debe validar usuario no anónimo, membresía activa del evento y pertenencia a una comisión de ese evento cuyo scope sea exactamente `inscription_admin` o `inscription_ops`. No hay bypass genérico por `staff` o `coordinator`.
-- El servidor elige el precio y calcula/valida el cupo VIP. La aprobación bloquea el registro exacto y settings; la repetición con la misma decisión es idempotente, una decisión VIP distinta entra en conflicto, y la carrera por la última plaza debe serializarse.
-- Mantener intactas `confirm_participant`, el manifiesto y la cola offline de Check-in. La pantalla QR permanece deliberadamente desactivada hasta revisar y aplicar una implementación aprobada.
+El snapshot `supabase/snapshots/RECONSTRUCTED_afd2026_schema_2026-11-28.json` es una **instantánea previa a la migración**, parcial y no aprobada como baseline. Incluye columnas, constraints, índices, triggers por fila, policies, funciones y grants observados; no contiene los cuatro flags, porque fue tomado el día anterior. Se conserva sin editar como evidencia histórica. El estado posterior de los cuatro flags proviene del propietario; no se volvió a consultar la base.
 
-## Qué es ejecutable y qué falta
+El snapshot no recuperó las definiciones de siete event triggers. Tampoco reemplaza una baseline aplicada/aprobada. Por esa limitación, el borrador no debe ejecutarse hasta revisar el catálogo vigente y los event triggers, obtener revisión del SQL exacto y recibir autorización explícita.
 
-El archivo SQL contiene una propuesta aditiva `ALTER TABLE` en `supabase/proposals`, no en `supabase/migrations`; está etiquetada para no ejecutar y se basa solo en nombres/tipos observados en el inventario parcial. No se afirma que sea aplicable sin revisar la baseline completa. Las firmas y el contrato de lookup/aprobación se dejan como comentarios: no se inventaron cuerpos ejecutables, propietarios, `search_path`, `GRANT`/`REVOKE` o policies sin las definiciones base completas.
+Las pruebas disponibles son unitarias, estáticas y con fixtures/mocks sintéticos. No validan sintaxis/ejecución en PostgreSQL, RLS, grants efectivos, políticas reales, aislamiento ni concurrencia. No se leyeron filas de participantes, importes reales ni PII.
 
-Las pruebas unitarias de configuración y el servidor mock usan fixtures sintéticas para comprobar flags independientes, el valor cero explícito, el bloqueo por configuración ausente, autorización/lookup mínimos e idempotencia en el modelo. **No son pruebas de PostgreSQL ni de RLS**, no demuestran los grants/guard reales y no sustituyen pruebas transaccionales de concurrencia. No se leyeron filas de participantes ni valores reales de configuración.
+## Reglas que debe conservar la revisión
+
+- Ambas RPC exigen identidad no anónima, membresía activa en el evento y una fila de comisión del mismo usuario/evento con scope exactamente `inscription_admin` o `inscription_ops`; sin bypass por `staff`, `coordinator` ni otros scopes.
+- Escaneo equivale solo a lookup; ninguna confirmación automática.
+- Solo el toque explícito de Confirmar puede mutar un registro `status='active'` y `confirmation_status='preinscrito'`.
+- El precio se elige en servidor. Para una confirmación regular se exige el flag de la categoría y se usa su precio. Para VIP se exige solo el flag VIP; el precio VIP sustituye al base y la cuota se consume una vez bajo lock.
+- `0 CUP` solo es válido con el flag correspondiente `true`. La falta de flag, settings o importe bloquea; no se crean defaults.
+- Una repetición con la misma decisión conserva el resultado y no consume otro VIP; una decisión distinta devuelve conflicto.
+- No tocar RLS, las RPC/cola offline de Check-in ni el RPC antiguo `confirm_participant`.
+
+## Verificación local prevista
+
+Ejecutar únicamente pruebas locales (`npm run test:unit`, `npm run check`, `npm run build` y `git diff --check`). Estas comprobaciones no sustituyen las pruebas posteriores en un entorno PostgreSQL aislado autorizado. No ejecutar SQL ni conectar al proyecto hasta que Raymer revise este archivo SQL y autorice exactamente su aplicación.

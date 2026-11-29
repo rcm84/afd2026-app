@@ -132,9 +132,10 @@ function makeMockServer({
     const participant = rows.find((p) => p.event_id === args.p_event && p.qr_token === args.p_qr_token);
     if (!participant) return {data: {result: 'not_found'}, error: null};
     if (!settings) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
-    const categoryPrice = price(participant.price_category);
+    const categoryPrice = price(participant.is_vip ? 'vip' : participant.price_category);
     const vipPrice = price('vip');
-    if (categoryPrice == null || vipPrice == null) {
+    const isPreRegistration = participant.status === 'active' && participant.confirmation_status === 'preinscrito';
+    if (isPreRegistration && categoryPrice == null) {
       return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
     }
     const expected = participant.confirmation_status === 'confirmado'
@@ -357,6 +358,19 @@ test('cada categoría base bloquea por su propio flag aun si su importe es posit
   }
 });
 
+test('la falta de precio VIP no bloquea la tarifa base cuando esta sí está configurada', async () => {
+  const db = makeMockServer({configuredFlags: ['price_local_configured']});
+  const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  const lookup = await actions.lookup(QR_A);
+  assert.equal(lookup.ok, true);
+  assert.equal(lookup.participant.expected_amount_cup, 100);
+  assert.equal(lookup.participant.vip_amount_cup, null);
+  const confirmed = await actions.confirm(false);
+  assert.equal(confirmed.ok, true);
+  assert.equal(db.rows[0].amount_due, 100);
+  assert.equal(db.settings.vip_used, 0);
+});
+
 test('la aprobación vuelve a validar la configuración explícita en el servidor', async () => {
   const db = makeConfiguredMockServer();
   const actions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
@@ -523,25 +537,54 @@ test('carrera mock por el último cupo VIP solo permite una aprobación', async 
   assert.equal(db.rows.filter((row) => row.is_vip).length, 1);
 });
 
-test('el SQL local propone solo columnas de flags; no contiene RPC ni cambios de RLS', () => {
+test('SQL RPC propuesto: funciones separadas, exact lookup, mínimos datos y sin cambios RLS/Check-in', () => {
   const proposalPath = 'supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql';
   const sql = readFileSync(proposalPath, 'utf8');
-  const sqlBody = sql.replace(/--[^\n]*/g, ' ').trim();
+  const sqlBody = sql.replace(/--[^\n]*/g, ' ');
   assert.equal(proposalPath.includes('/migrations/'), false);
-  assert.match(sql.split('\n')[0], /NO APLICADA — NO EJECUTAR/i);
-  assert.match(sqlBody, /^ALTER TABLE public\.inscription_settings/);
+  assert.match(sql.split('\n')[0], /NO EJECUTAR SIN REVISIÓN Y AUTORIZACIÓN EXPLÍCITA/i);
+  assert.equal((sqlBody.match(/CREATE FUNCTION public\./g) || []).length, 2);
+  assert.match(sqlBody, /CREATE FUNCTION public\.lookup_registration_qr/);
+  assert.match(sqlBody, /CREATE FUNCTION public\.approve_registration_qr/);
+  assert.doesNotMatch(sqlBody, /\bALTER\s+TABLE\b|\bCREATE\s+POLICY\b|\bALTER\s+POLICY\b/i);
   for (const flag of CONFIGURED_PRICE_FLAGS) {
-    assert.match(sqlBody, new RegExp(`ADD COLUMN IF NOT EXISTS ${flag} boolean NOT NULL DEFAULT false`));
+    assert.ok(sql.includes(flag), `${flag} must be referenced`);
   }
-  assert.doesNotMatch(sqlBody, /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION|\bGRANT\b|\bPOLICY\b|\bUPDATE\b/i);
-  assert.match(sql, /lookup_registration_qr/);
-  assert.match(sql, /approve_registration_qr/);
-  assert.match(sql, /numeric NOT NULL DEFAULT 0/);
-  assert.match(sql, /price_vip_configured IS TRUE/);
-  assert.match(sql, /filas previas quedan sin configurar/);
-  assert.match(sql, /No se modifican RLS, grants, políticas/i);
-  assert.match(sql, /No se ejecutó este DDL/i);
-  assert.match(sql, /vip_used.*vip_quota/s);
+  assert.match(sqlBody, /REVOKE ALL ON FUNCTION public\.lookup_registration_qr/);
+  assert.match(sqlBody, /GRANT EXECUTE ON FUNCTION public\.lookup_registration_qr.*TO authenticated/s);
+  assert.match(sqlBody, /REVOKE ALL ON FUNCTION public\.approve_registration_qr/);
+  assert.match(sqlBody, /GRANT EXECUTE ON FUNCTION public\.approve_registration_qr.*TO authenticated/s);
+  assert.doesNotMatch(sqlBody, /confirm_participant|get_checkin_manifest|submit_checkin/i);
+
+  const lookup = sql.match(/CREATE FUNCTION public\.lookup_registration_qr\([\s\S]*?END;\n\$function\$;/)?.[0] || '';
+  const approval = sql.match(/CREATE FUNCTION public\.approve_registration_qr\([\s\S]*?END;\n\$function\$;/)?.[0] || '';
+  assert.ok(lookup && approval, 'both function bodies must exist in this review draft');
+  for (const body of [lookup, approval]) {
+    assert.match(body, /auth\.uid\(\)/);
+    assert.match(body, /auth\.jwt\(\).*is_anonymous/);
+    assert.match(body, /event_memberships/);
+    assert.match(body, /em\.active IS TRUE/);
+    assert.match(body, /commission_members/);
+    assert.match(body, /commissions/);
+    assert.match(body, /scope IN \('inscription_admin', 'inscription_ops'\)/);
+    assert.match(body, /cm\.event_id = p_event/);
+    assert.match(body, /c\.event_id = p_event/);
+  }
+  assert.match(lookup, /p\.event_id = p_event[\s\S]*p\.qr_token = p_qr_token/);
+  assert.doesNotMatch(lookup, /SELECT\s+p\.\*/i);
+  assert.doesNotMatch(lookup, /\b(INSERT|UPDATE|DELETE)\b/i);
+  const lookupReturn = lookup.slice(lookup.indexOf('RETURN pg_catalog.jsonb_build_object'));
+  assert.doesNotMatch(lookupReturn, /'id'|'qr_token'|'carnet_identidad'|'whatsapp'|'phone'/i);
+  assert.match(approval, /FOR UPDATE/);
+  assert.match(approval, /FOR SHARE OF em/);
+  assert.match(approval, /FOR SHARE OF cm, c/);
+  assert.match(approval, /status IS DISTINCT FROM 'active'[\s\S]*confirmation_status IS DISTINCT FROM 'preinscrito'/);
+  assert.match(approval, /price_local_configured/);
+  assert.match(approval, /price_general_configured/);
+  assert.match(approval, /price_raifd_configured/);
+  assert.match(approval, /price_vip_configured/);
+  assert.match(approval, /vip_used[\s\S]*vip_quota/);
+  assert.match(approval, /already_confirmed[\s\S]*CONFLICT/);
 });
 
 test('el alcance de edición de precios sigue restringido a Inscription Admin', () => {
@@ -560,7 +603,7 @@ test('la vista no puede activarse por build flag sin aprobar migration y no refe
   assert.equal(QR_REVIEW_MIGRATION_APPROVED, false);
   assert.equal(isQrReviewEnabled('true'), false);
   assert.match(page, /Función desactivada/);
-  assert.match(page, /configuraci.n explícita por tarifa/i);
+  assert.match(page, /flag de la tarifa elegida/i);
   assert.match(page, /confirm_explicitly|confirmExplicitly/);
   assert.match(blockedPage, /isQrReviewEnabled/);
   assert.doesNotMatch(blockedPage, /useTeamAccess|sb\.from|createRegistrationQrActions|\.rpc\s*\(/);
