@@ -21,7 +21,12 @@ const ALLOWED_LOOKUP_FIELDS = [
 ].sort();
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const DEFAULT_EXPLICIT_PRICE_FIELDS = ['price_local', 'price_general', 'price_raifd', 'price_vip'];
+const CONFIGURED_PRICE_FLAGS = [
+  'price_local_configured',
+  'price_general_configured',
+  'price_raifd_configured',
+  'price_vip_configured',
+];
 
 function syntheticParticipant(token, registrationNumber, priceCategory = 'local') {
   return {
@@ -47,7 +52,7 @@ function makeMockServer({
   participants,
   settingsAvailable = true,
   priceOverrides = {},
-  explicitlyConfiguredPrices = DEFAULT_EXPLICIT_PRICE_FIELDS,
+  configuredFlags = [],
 } = {}) {
   const rows = participants ? clone(participants) : [
     syntheticParticipant(TOKEN_A, 101, 'local'),
@@ -59,12 +64,20 @@ function makeMockServer({
     price_general: 200,
     price_raifd: 150,
     price_vip: 275,
+    price_local_configured: false,
+    price_general_configured: false,
+    price_raifd_configured: false,
+    price_vip_configured: false,
     vip_used: 0,
     vip_quota: capacity,
     ...priceOverrides,
   } : null;
-  // Representación sintética del marcador futuro; no implica que exista en el esquema real.
-  const explicitPriceFields = new Set(explicitlyConfiguredPrices);
+  // Mapea el diseño propuesto; estos mocks no validan un esquema ni RLS reales.
+  if (settings) {
+    for (const flag of configuredFlags) {
+      if (CONFIGURED_PRICE_FLAGS.includes(flag)) settings[flag] = true;
+    }
+  }
   const calls = [];
   const memberships = [
     {event_id: EVENT, user_id: 'admin', active: true},
@@ -104,14 +117,14 @@ function makeMockServer({
 
   function price(category) {
     if (!settings) return null;
-    const field = {
-      local: 'price_local',
-      general: 'price_general',
-      raifd: 'price_raifd',
-      vip: 'price_vip',
+    const mapping = {
+      local: {amount: 'price_local', configured: 'price_local_configured'},
+      general: {amount: 'price_general', configured: 'price_general_configured'},
+      raifd: {amount: 'price_raifd', configured: 'price_raifd_configured'},
+      vip: {amount: 'price_vip', configured: 'price_vip_configured'},
     }[category];
-    if (!field || !explicitPriceFields.has(field)) return null;
-    const amount = settings[field];
+    if (!mapping || settings[mapping.configured] !== true) return null;
+    const amount = settings[mapping.amount];
     return typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 ? amount : null;
   }
 
@@ -147,9 +160,6 @@ function makeMockServer({
   function approve(args) {
     const participant = rows.find((p) => p.event_id === args.p_event && p.qr_token === args.p_qr_token);
     if (!participant) return {data: null, error: {message: 'NOT_FOUND'}};
-    if (!settings) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
-    if (participant.status !== 'active') return {data: null, error: {message: 'PARTICIPANT_INELIGIBLE'}};
-
     if (participant.confirmation_status === 'confirmado') {
       if (participant.is_vip === args.p_make_vip) {
         return {data: {
@@ -164,6 +174,8 @@ function makeMockServer({
       }
       return {data: null, error: {message: 'CONFLICT'}};
     }
+    if (!settings) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
+    if (participant.status !== 'active') return {data: null, error: {message: 'PARTICIPANT_INELIGIBLE'}};
     if (participant.confirmation_status !== 'preinscrito') {
       return {data: null, error: {message: 'PARTICIPANT_INELIGIBLE'}};
     }
@@ -218,13 +230,17 @@ function makeMockServer({
     client,
     calls,
     rows,
-    setPriceExplicit(field, isExplicit) {
-      if (isExplicit) explicitPriceFields.add(field);
-      else explicitPriceFields.delete(field);
+    setPriceConfigured(flag, isConfigured) {
+      if (!settings || !CONFIGURED_PRICE_FLAGS.includes(flag)) return;
+      settings[flag] = isConfigured === true;
     },
     get settings() { return settings; },
     set settings(value) { settings = value; },
   };
+}
+
+function makeConfiguredMockServer(options = {}) {
+  return makeMockServer({configuredFlags: CONFIGURED_PRICE_FLAGS, ...options});
 }
 
 test('MOCK únicamente: estos casos no prueban Postgres, RLS ni el backend remoto', () => {
@@ -267,7 +283,7 @@ test('lookup manda solo evento+token y devuelve una lista permitida sin token/ID
 });
 
 test('escanear solo ejecuta lookup; la mutación requiere una llamada separada de confirmación', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
   const lookup = await actions.lookup(QR_A);
   assert.equal(lookup.ok, true);
@@ -280,10 +296,20 @@ test('escanear solo ejecuta lookup; la mutación requiere una llamada separada d
   assert.equal(db.rows[0].confirmation_status, 'confirmado');
 });
 
+test('los cuatro flags parten false para datos históricos y bloquean aunque exista settings', async () => {
+  const db = makeMockServer({configuredFlags: []});
+  assert.ok(CONFIGURED_PRICE_FLAGS.every((flag) => db.settings[flag] === false));
+
+  const result = await createRegistrationQrActions(db.client({userId: 'admin'}), EVENT).lookup(QR_A);
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'CONFIGURATION_MISSING');
+  assert.equal(db.rows[0].confirmation_status, 'preinscrito');
+});
+
 test('un precio configurado de 0 CUP es válido y se confirma sin convertirlo en falta de configuración', async () => {
   const db = makeMockServer({
     priceOverrides: {price_local: 0},
-    explicitlyConfiguredPrices: ['price_local', 'price_general', 'price_raifd', 'price_vip'],
+    configuredFlags: CONFIGURED_PRICE_FLAGS,
   });
   const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
   const lookup = await actions.lookup(QR_A);
@@ -299,7 +325,7 @@ test('un precio configurado de 0 CUP es válido y se confirma sin convertirlo en
 test('un valor numérico 0 por defecto no cuenta como configuración explícita aunque exista la fila', async () => {
   const db = makeMockServer({
     priceOverrides: {price_local: 0},
-    explicitlyConfiguredPrices: ['price_general', 'price_raifd', 'price_vip'],
+    configuredFlags: ['price_general_configured', 'price_raifd_configured', 'price_vip_configured'],
   });
   const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
   const lookup = await actions.lookup(QR_A);
@@ -312,17 +338,62 @@ test('un valor numérico 0 por defecto no cuenta como configuración explícita 
   assert.equal(db.calls.length, 1);
 });
 
+test('cada categoría base bloquea por su propio flag aun si su importe es positivo', async () => {
+  const categories = [
+    ['local', 'price_local_configured'],
+    ['general', 'price_general_configured'],
+    ['raifd', 'price_raifd_configured'],
+  ];
+  for (const [category, missingFlag] of categories) {
+    const db = makeMockServer({
+      participants: [syntheticParticipant(TOKEN_A, 101, category)],
+      configuredFlags: CONFIGURED_PRICE_FLAGS.filter((flag) => flag !== missingFlag),
+    });
+    const result = await createRegistrationQrActions(db.client({userId: 'ops'}), EVENT).lookup(QR_A);
+    assert.ok(db.settings[missingFlag] === false);
+    assert.ok(db.settings[{local: 'price_local', general: 'price_general', raifd: 'price_raifd'}[category]] > 0);
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'CONFIGURATION_MISSING');
+  }
+});
+
 test('la aprobación vuelve a validar la configuración explícita en el servidor', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   const actions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   assert.equal((await actions.lookup(QR_A)).ok, true);
-  db.setPriceExplicit('price_local', false);
+  db.setPriceConfigured('price_local_configured', false);
 
   const approval = await actions.confirm(false);
   assert.equal(approval.ok, false);
   assert.equal(approval.error, 'CONFIGURATION_MISSING');
   assert.equal(db.rows[0].confirmation_status, 'preinscrito');
   assert.equal(db.rows[0].amount_due, 0);
+});
+
+test('VIP usa su propio flag e importe sin exigir el flag de la categoría base al aprobar', async () => {
+  const db = makeConfiguredMockServer();
+  const actions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  assert.equal((await actions.lookup(QR_A)).ok, true);
+  db.setPriceConfigured('price_local_configured', false);
+
+  const approval = await actions.confirm(true);
+  assert.equal(approval.ok, true);
+  assert.equal(approval.approval.price_category, 'vip');
+  assert.equal(approval.approval.amount_due, db.settings.price_vip);
+  assert.equal(db.settings.vip_used, 1);
+});
+
+test('VIP bloquea si su flag deja de estar configurado aunque exista una tarifa numérica', async () => {
+  const db = makeConfiguredMockServer();
+  const actions = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  assert.equal((await actions.lookup(QR_A)).ok, true);
+  db.setPriceConfigured('price_vip_configured', false);
+
+  const approval = await actions.confirm(true);
+  assert.equal(approval.ok, false);
+  assert.equal(approval.error, 'CONFIGURATION_MISSING');
+  assert.equal(db.rows[0].confirmation_status, 'preinscrito');
+  assert.equal(db.settings.vip_used, 0);
 });
 
 test('sin fila de settings se bloquea lookup/aprobación y no se crean defaults', async () => {
@@ -334,7 +405,7 @@ test('sin fila de settings se bloquea lookup/aprobación y no se crean defaults'
   assert.equal(missing.settings, null);
   assert.equal(missing.rows[0].confirmation_status, 'preinscrito');
 
-  const removed = makeMockServer();
+  const removed = makeConfiguredMockServer();
   const actions = createRegistrationQrActions(removed.client({userId: 'ops'}), EVENT);
   assert.equal((await actions.lookup(QR_A)).ok, true);
   removed.settings = null;
@@ -347,7 +418,7 @@ test('sin fila de settings se bloquea lookup/aprobación y no se crean defaults'
 });
 
 test('guard mock deniega anónimo, membresía inactiva, general y coordinator sin scope', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   for (const auth of [
     {userId: 'admin', anonymous: true},
     {userId: 'inactive'},
@@ -363,7 +434,7 @@ test('guard mock deniega anónimo, membresía inactiva, general y coordinator si
 });
 
 test('guard mock permite scopes exactos admin y ops con membresía activa', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   for (const userId of ['admin', 'ops']) {
     const result = await createRegistrationQrActions(db.client({userId}), EVENT).lookup(QR_A);
     assert.equal(result.ok, true);
@@ -371,7 +442,7 @@ test('guard mock permite scopes exactos admin y ops con membresía activa', asyn
 });
 
 test('token/evento inexistentes no provocan lookup amplio y el token inválido no llega a RPC', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   const actions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   const invalid = await actions.lookup(`AFD1:${EVENT}:${TOKEN_A}:tail`);
   assert.equal(invalid.error, 'INVALID_QR');
@@ -383,7 +454,7 @@ test('token/evento inexistentes no provocan lookup amplio y el token inválido n
 });
 
 test('la repetición idéntica es idempotente; VIP sustituye precio base y consume una plaza', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   const firstActions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   assert.equal((await firstActions.lookup(QR_A)).ok, true);
   const first = await firstActions.confirm(true);
@@ -405,8 +476,27 @@ test('la repetición idéntica es idempotente; VIP sustituye precio base y consu
   assert.equal(db.rows[0].confirmed_at, originalTimestamp);
 });
 
+test('un reintento ya confirmado mantiene resultado estable aunque cambie el flag de precio', async () => {
+  const db = makeConfiguredMockServer();
+  const firstActions = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  await firstActions.lookup(QR_A);
+  assert.equal((await firstActions.confirm(true)).ok, true);
+  const originalTimestamp = db.rows[0].confirmed_at;
+  db.setPriceConfigured('price_vip_configured', false);
+
+  const retry = await db.client({userId: 'ops'}).rpc('approve_registration_qr', {
+    p_event: EVENT,
+    p_qr_token: TOKEN_A,
+    p_make_vip: true,
+  });
+  assert.equal(retry.data.result, 'already_confirmed');
+  assert.equal(retry.data.amount_due, 275);
+  assert.equal(db.settings.vip_used, 1);
+  assert.equal(db.rows[0].confirmed_at, originalTimestamp);
+});
+
 test('una decisión VIP distinta tras confirmar produce conflicto sin mutación', async () => {
-  const db = makeMockServer();
+  const db = makeConfiguredMockServer();
   const first = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   await first.lookup(QR_A);
   assert.equal((await first.confirm(true)).ok, true);
@@ -422,7 +512,7 @@ test('una decisión VIP distinta tras confirmar produce conflicto sin mutación'
 });
 
 test('carrera mock por el último cupo VIP solo permite una aprobación', async () => {
-  const db = makeMockServer({capacity: 1});
+  const db = makeConfiguredMockServer({capacity: 1});
   const admin = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   const ops = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
   await Promise.all([admin.lookup(QR_A), ops.lookup(`AFD1:${EVENT}:${TOKEN_B}`)]);
@@ -433,17 +523,31 @@ test('carrera mock por el último cupo VIP solo permite una aprobación', async 
   assert.equal(db.rows.filter((row) => row.is_vip).length, 1);
 });
 
-test('la propuesta SQL continúa fuera de migrations y es deliberadamente comment-only', () => {
+test('el SQL local propone solo columnas de flags; no contiene RPC ni cambios de RLS', () => {
   const proposalPath = 'supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql';
   const sql = readFileSync(proposalPath, 'utf8');
+  const sqlBody = sql.replace(/--[^\n]*/g, ' ').trim();
   assert.equal(proposalPath.includes('/migrations/'), false);
-  assert.ok(sql.split('\n').every((line) => !line.trim() || line.trimStart().startsWith('--')));
+  assert.match(sql.split('\n')[0], /NO APLICADA — NO EJECUTAR/i);
+  assert.match(sqlBody, /^ALTER TABLE public\.inscription_settings/);
+  for (const flag of CONFIGURED_PRICE_FLAGS) {
+    assert.match(sqlBody, new RegExp(`ADD COLUMN IF NOT EXISTS ${flag} boolean NOT NULL DEFAULT false`));
+  }
+  assert.doesNotMatch(sqlBody, /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION|\bGRANT\b|\bPOLICY\b|\bUPDATE\b/i);
   assert.match(sql, /lookup_registration_qr/);
   assert.match(sql, /approve_registration_qr/);
   assert.match(sql, /numeric NOT NULL DEFAULT 0/);
-  assert.match(sql, /marcador explícito por tarifa/);
-  assert.match(sql, /fila existente.*no prueba/i);
+  assert.match(sql, /price_vip_configured IS TRUE/);
+  assert.match(sql, /filas previas quedan sin configurar/);
+  assert.match(sql, /No se modifican RLS, grants, políticas/i);
+  assert.match(sql, /No se ejecutó este DDL/i);
   assert.match(sql, /vip_used.*vip_quota/s);
+});
+
+test('el alcance de edición de precios sigue restringido a Inscription Admin', () => {
+  const panel = readFileSync('src/features/team/InscriptionPanel.tsx', 'utf8');
+  assert.match(panel, /if \(!isAdmin \|\| !data\.value\) return;/);
+  assert.match(panel, /tab === 'precios' && isAdmin/);
 });
 
 test('la vista no puede activarse por build flag sin aprobar migration y no referencia la RPC antigua', () => {

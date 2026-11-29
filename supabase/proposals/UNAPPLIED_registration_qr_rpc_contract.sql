@@ -1,77 +1,79 @@
--- BORRADOR LOCAL / PSEUDOCÓDIGO — NO EJECUTAR; NO ES MIGRATION.
--- No se aplicó ni publicó DDL/RLS y no se probó contra Postgres/RLS.
--- Las funciones reales de QR no existen aún en el proyecto.
---
--- Metadata usada (catálogos solamente; no se leyeron filas de participantes/settings):
--- * participants(event_id, qr_token, registration_number, full_name, status,
---   confirmation_status, price_category, is_vip, amount_due, confirmed_at, confirmed_by).
--- * participants.qr_token es UNIQUE. price_category permite local/general/raifd/vip.
--- * register_participant asigna price_category: origin_kind raifd -> raifd,
---   iglesia_local -> local, otro -> general.
--- * inscription_settings(event_id PK, price_local, price_general, price_vip,
---   price_raifd, vip_used, vip_quota). No hay trigger de cuota ni marca de precio configurado.
--- * El inventario disponible muestra los cuatro importes como numeric NOT NULL DEFAULT 0.
---   Una fila existente no prueba que el cero sea explícito. La implementación futura necesita
---   un marcador explícito por tarifa, autoritativo (o representación equivalente sin default ambiguo);
---   el diseño concreto requiere baseline completa y aprobación, no se inventa aquí.
--- * Para cada nueva operación, falta de fila, precio o señal explícita => CONFIGURATION_MISSING.
---   Cero solo es válido cuando la señal correspondiente prueba configuración intencional.
---   La ruta QR nunca crea filas/defaults.
---
--- Firmas propuestas (no existentes):
+-- BORRADOR LOCAL — PROPUESTA NO APLICADA — NO EJECUTAR.
+-- Este archivo NO es una migration. No se ejecutó este DDL ni se modificó Supabase.
+-- El ALTER TABLE es una propuesta aditiva basada solo en los nombres/columnas observados
+-- en un inventario estructural parcial. Revisar contra la baseline completa antes de usarlo;
+-- no se afirma que todo este archivo sea ejecutable ni listo para aplicar.
+-- No contiene cuerpos ejecutables de las RPC: sus implementaciones/grants quedan pendientes.
+-- No se modifican RLS, grants, políticas, la UI ni public.confirm_participant.
+
+-- PARTE A — propuesta DDL revisable para la señal explícita por categoría.
+-- Las cuatro tarifas existentes son numeric NOT NULL DEFAULT 0. Cada flag nuevo es
+-- NOT NULL DEFAULT false: las filas previas quedan sin configurar y no reciben backfill.
+-- Un valor 0 solo será válido cuando el flag correspondiente sea TRUE por una acción
+-- explícita de configuración de precio en la vía existente, exclusiva de Inscription Admin.
+-- No cambiar ni ampliar quién puede administrar precios; inscription_ops no configura precios.
+-- Esta propuesta SQL no añade permisos ni RLS. El panel local ya ofrece controles independientes
+-- en la ruta admin; su guardado sigue bloqueado hasta que estas columnas se apliquen tras revisar
+-- la baseline completa. No ejecutar este borrador ni moverlo a supabase/migrations.
+ALTER TABLE public.inscription_settings
+  ADD COLUMN IF NOT EXISTS price_local_configured boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS price_general_configured boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS price_raifd_configured boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS price_vip_configured boolean NOT NULL DEFAULT false;
+
+-- PARTE B — contrato RPC pendiente; NO traducir a cuerpos ejecutables sin baseline completa.
+-- Firmas tentativas (no existen todavía):
 --   public.lookup_registration_qr(p_event uuid, p_qr_token uuid) RETURNS jsonb
 --   public.approve_registration_qr(p_event uuid, p_qr_token uuid, p_make_vip boolean) RETURNS jsonb
---
--- REGLAS COMUNES DE GUARD (volver a validar en cada función):
--- * auth.uid() no es NULL y auth.jwt()->>'is_anonymous' <> 'true'.
--- * Existe event_memberships para auth.uid() + p_event con active=true.
--- * Existe commission_members del mismo usuario y evento enlazada a commissions del mismo
---   evento cuyo scope sea EXACTAMENTE inscription_admin o inscription_ops.
--- * No se usa afd_is_event_staff, afd_private.can_commission, afd_private.has_scope ni
---   confirm_participant: los guardas genéricos dejan pasar coordinadores/personal sin scope.
--- * SECURITY DEFINER solo con search_path vacío y nombres de tablas/funciones calificados.
---   REVOKE EXECUTE FROM PUBLIC, anon, service_role; GRANT solo a authenticated.
--- * Mensajes de error estables, sin QR/token, id de participante ni existencia en otro evento.
---
--- LOOKUP (sin mutación):
--- 1. Aplicar el guard común.
--- 2. SELECT exacto por participants.event_id=p_event AND participants.qr_token=p_qr_token;
---    no leer por lote, nombre, folio, C.I. o prefijo.
--- 3. Devolver NOT_FOUND de forma uniforme si el par exacto no existe.
--- 4. Exigir una fila existente de inscription_settings para p_event y configuración explícita
---    de la tarifa base de la categoría y de la opción VIP. Si falta fila, señal o importe,
---    fallar con CONFIGURATION_MISSING. Nunca insertar una fila ni inferir gratis por ausencia.
--- 5. Respuesta JSON permitida: result, registration_number, full_name, status,
---    confirmation_status, price_category, is_vip, expected_amount_cup,
---    vip_amount_cup, currency='CUP'. No devolver token, id, CI/contacto ni otros registros.
--- 6. Devolver el importe solo cuando su señal explícita indique que fue configurado; 0 CUP es
---    válido si esa señal está activa. Un cero heredado de DEFAULT 0 no está configurado. No
---    confirmar ni reservar cupo al escanear.
---
--- APROBACIÓN (pseudocontrato; no es SQL ejecutable ni migration):
--- 1. Aplicar de nuevo el guard común.
--- 2. Bloquear la fila exacta de participants por evento+token FOR UPDATE; bloquear
---    inscription_settings por event_id FOR UPDATE. Para una nueva transición, revalidar bajo
---    el lock señal e importe explícitos de la tarifa elegida. Si falta cualquiera, fallar;
---    no insertar la fila ni valores por defecto durante una aprobación.
--- 3. Elegible solo si status='active' y confirmation_status='preinscrito'. Si ya está
---    confirmado con el mismo is_vip solicitado, devolver already_confirmed con importe guardado
---    sin UPDATE; si la decisión difiere, devolver CONFLICT. Otros estados: INELIGIBLE.
--- 4. Categoría base = participants.price_category, que register_participant calcula a partir del
---    origen. Sin VIP, precio=campo price_* correspondiente. Con VIP, categoría=vip y precio=
---    price_vip (reemplaza, nunca suma). Todos los importes y la moneda CUP vienen del servidor.
--- 5. No inferir configuración por la existencia de la fila. Un precio price_* de 0 es válido
---    únicamente cuando la señal autoritativa de esa tarifa indica configuración explícita; un
---    DEFAULT 0 sin esa señal equivale a configuración ausente. Falta de fila, señal o importe:
---    CONFIGURATION_MISSING. No crear settings por defecto ni suponer gratuidad.
--- 6. Si VIP: con la fila de settings bloqueada, validar vip_used/vip_quota, incrementar una sola
---    vez y actualizar participante en la misma transacción. Si cualquier paso falla, rollback.
--- 7. Actualizar confirmation_status, is_vip, price_category, amount_due, confirmed_at,
---    confirmed_by. Respuesta mínima: result, registration_number, confirmation_status,
---    price_category, is_vip, amount_due, currency='CUP'.
---
--- PRUEBAS PENDIENTES EN ENTORNO APROBADO: cero explícito vs DEFAULT 0 sin señal, configuración
--- ausente, dos usuarios compitiendo por el último cupo, reintento tras respuesta perdida,
--- decisión VIP distinta después de confirmar, guard para anon, coordinator/staff sin scope,
--- evento incorrecto, estado cancelado, categoría/importe y grants.
--- Los mocks locales no sustituyen estas pruebas ni demuestran RLS.
+-- Faltan baseline, definiciones de grants/roles aplicables y entorno aislado; no inventar
+-- cuerpos SECURITY DEFINER, propietarios, search_path ni GRANT/REVOKE. Los criterios abajo
+-- son contrato de revisión, no una implementación SQL ni evidencia de RLS.
+
+-- GUARD OBLIGATORIO EN CADA RPC:
+-- * auth.uid() no es NULL; rechazar auth.jwt()->>'is_anonymous'='true'.
+-- * event_memberships del mismo auth.uid() y p_event con active=true.
+-- * commission_members del mismo usuario y evento enlazada a commissions del mismo evento,
+--   cuyo scope sea EXACTAMENTE inscription_admin o inscription_ops. Sin bypass de coordinator,
+--   general, lodging, finance, RAIFD, staff genérico ni comisión de otro evento.
+-- * No usar afd_is_event_staff, afd_private.can_commission, afd_private.has_scope ni
+--   confirm_participant como autorización de estas RPC.
+
+-- LOOKUP: solo igualdad exacta participants.event_id=p_event AND participants.qr_token=p_qr_token;
+-- no lectura por lote, nombre, folio, CI o prefijo, sin mutación al escanear.
+-- Respuesta mínima permitida: result, registration_number, full_name, status,
+-- confirmation_status, price_category, is_vip, expected_amount_cup, vip_amount_cup,
+-- currency='CUP'. Nunca token, id interno, CI/contacto ni filas adicionales.
+-- Para mostrar tanto la tarifa base como la opción VIP, validar en settings los flags
+-- configurados de ambas tarifas; si falta la fila/flag/importe, CONFIGURATION_MISSING.
+
+-- APPROVE: una llamada separada tras el toque explícito de Confirmar; volver a validar el guard
+-- y resolver por evento+token exactos. No aceptar participant_id, categoría ni importe del cliente.
+-- Bloquear la fila exacta de participante y la fila de inscription_settings del evento; bajo esos
+-- locks, comprobar el estado y elegir en servidor el precio aplicable. Para una transición nueva:
+--   * p_make_vip=false: derivar el campo price_* desde participants.price_category (local,
+--     general o raifd); bloquear si su flag correspondiente no es TRUE, aunque el importe sea >0.
+--     Usar ese price_*; su valor 0 es válido solo con el flag TRUE.
+--   * p_make_vip=true: comprobar price_vip_configured IS TRUE y usar price_vip. No exigir el
+--     flag base para esta elección; VIP sustituye la tarifa base, nunca se suma.
+--   * Un flag FALSE/NULL o importe ausente => CONFIGURATION_MISSING, sin escritura parcial,
+--     sin defaults y sin suponer gratuidad.
+-- Confirmar solo status='active' y confirmation_status='preinscrito'. Guardar categoría/importe
+-- calculados en servidor (CUP), is_vip, confirmation_status, confirmed_at y confirmed_by en
+-- una transacción. Para VIP, serializar el acceso a la cuota bajo el lock de settings y aumentar
+-- vip_used una sola vez, después de validar vip_quota.
+-- Idempotencia antes de exigir flags/precio para una transición nueva: ya confirmado con la misma
+-- decisión VIP devuelve el resultado guardado sin UPDATE ni consumo adicional de cupo; decisión
+-- distinta devuelve CONFLICT. Otros estados: INELIGIBLE.
+
+-- INVARIANTE DE ALCANCE DE PRECIOS:
+-- Solo Inscription Admin puede configurar o editar las cuatro tarifas. No cambiar el gate ni
+-- añadir a Inscription Ops, Finance u otros scopes como administradores de precios. El guard
+-- RPC de revisión/aprobación permite inscription_admin/inscription_ops, pero eso no otorga permiso
+-- para editar precios. No se modifica la autorización de la pantalla/precio existente en este PR.
+
+-- PRUEBAS FUTURAS EN POSTGRES/RLS (no cubiertas por los mocks locales): roles/grants reales,
+-- guard exacto, cero configurado/no configurado, flags de las cuatro categorías, default de filas
+-- históricas, cambio de flag entre lookup y aprobación, no elegibilidad, carrera por última plaza,
+-- idempotencia en transacciones concurrentes y regresión de Check-in.
+-- Este archivo debe permanecer en supabase/proposals; nunca mover a supabase/migrations sin una
+-- revisión/aprobación separada y pruebas en un entorno aislado autorizado.

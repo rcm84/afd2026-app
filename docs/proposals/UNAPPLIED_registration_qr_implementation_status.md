@@ -1,28 +1,40 @@
 # AFD2026 — Estado local del QR de Inscripción
 
 - **Rama:** `feature/afd2026-registration-qr-config-guard-2026-11-28`
-- **Base:** `a5654146b4aa33dac050d999f5b9518c76764496` — merge de [PR #7](https://github.com/rcm84/afd2026-app/pull/7) a `main`.
-- **Estado:** propuesta comment-only; UI separada y bloqueada. Sin acceso o escrituras a Supabase en esta rama, sin migration QR aplicada, sin merge ni deploy de producción.
+- **Base registrada en la propuesta anterior:** `a5654146b4aa33dac050d999f5b9518c76764496` — merge de [PR #7](https://github.com/rcm84/afd2026-app/pull/7) a `main`.
+- **Estado actual de esta entrega:** borrador SQL revisable en `supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql`, presentado mediante un PR de revisión con preview de Cloudflare. Propone cuatro columnas configuradas con `DEFAULT false`; no se ejecutó ni aplicó SQL ni se modificó Supabase. Este PR no se fusiona ni despliega a producción. La UI QR sigue bloqueada.
 
-## Qué se verificó
+## Esquema conocido y límites
 
-`origin/main` contiene solo las migraciones incrementales `002_participant_roles.sql` y `003_team_panels.sql` bajo `supabase/migrations`. La 002 declara que depende de `001` (`AFD_001_schema_rls.sql`), que no está versionada en el repo; la 003 exige el esquema original y la 002. La línea base aplicada/aprobada no está disponible en el repo.
+El inventario local `supabase/snapshots/RECONSTRUCTED_afd2026_schema_2026-11-28.json` es parcial, no aprobado y no aplicable. Muestra `public.inscription_settings` con `price_local`, `price_general`, `price_raifd` y `price_vip` como `numeric(12,2) NOT NULL DEFAULT 0`, además de `event_id`, `vip_used` y `vip_quota`. No hay flags de configuración en ese inventario. La rama no contiene la baseline SQL completa (`001` falta); siguen sin recuperarse algunas definiciones de catálogo. No se usó el snapshot como sustituto de esa baseline.
 
-No hay entorno local gratuito listo: Docker y Supabase CLI no están instalados, falta `supabase/config.toml` y no hay contenedores Supabase en ejecución. No instalé herramientas ni inicié servicios; no conecté a producción ni hice lecturas/escrituras de base de datos. Por tanto, no es posible validar RLS real localmente.
+No hay entorno local Supabase preparado (Docker, Supabase CLI y `supabase/config.toml` no están disponibles). No se inició ni conectó una base de datos. Por tanto, no se validó compilación SQL, RLS, grants reales, transacciones ni concurrencia.
 
-El snapshot `supabase/snapshots/RECONSTRUCTED_afd2026_schema_2026-11-28.json` está rotulado como inventario estructural parcial/no aprobado/no aplicable. El README informa siete event triggers sin definiciones recuperadas y advierte que el inventario no es baseline. Una consulta local dirigida al snapshot encuentra `price_local`, `price_general`, `price_raifd` y `price_vip` como `numeric(12,2) NOT NULL DEFAULT 0`; no aparece un marcador de configuración explícita por precio en ese inventario parcial. La lectura catalogal previa documentada en la propuesta QR también advirtió que no existe un indicador separado; no se usará el snapshot parcial como sustituto de la baseline ni se asumirá que la fila por evento demuestra que un cero fue elegido intencionalmente.
+## Decisión incorporada al borrador
 
-## Contrato de seguridad y bloqueo de precio
+Se proponen estos indicadores, todos `boolean NOT NULL DEFAULT false`:
 
-- El QR es `AFD1:<event_uuid>:<qr_token_uuid>`; una futura RPC resolvería solo la igualdad exacta evento+token, con respuesta mínima. El escaneo no confirma; un toque explícito de Confirmar separa lookup y mutación.
-- Cada RPC deberá revalidar sesión no anónima, membresía activa del evento y `commission_members` enlazada a `commissions.scope` exactamente `inscription_admin` o `inscription_ops`. No se usa `confirm_participant` ni el guard amplio de personal/coordinador.
-- La transición solo permite participante activo/preinscrito; mismo resultado ya confirmado es idempotente, decisión VIP distinta es conflicto. Precio y cupo se revalidan en servidor bajo transacción/lock; VIP reemplaza la categoría base y consume una sola plaza.
-- `0 CUP` será válido solo si un marcador/representación autoritativa prueba que el precio de esa categoría fue configurado explícitamente. Una fila de settings, por sí sola, no basta cuando la columna tiene `DEFAULT 0`. Falta de fila, marcador o precio significa error; nunca crear defaults ni convertir ausencias en cero.
-- La UI fusionada por PR #7 conserva la ruta separada `/equipo/inscripcion-qr`, pero el shell bloqueado no monta hooks de acceso, consultas Supabase, cámara ni RPC; `QR_REVIEW_MIGRATION_APPROVED` sigue en `false`.
-- Los tests locales usan fixtures sintéticos y mocks. Cubren el contrato, no ejecutan Postgres ni prueban RLS/backend real.
+| Tarifa | Importe existente | Indicador propuesto |
+|---|---|---|
+| Local | `price_local` | `price_local_configured` |
+| General | `price_general` | `price_general_configured` |
+| RAIFD | `price_raifd` | `price_raifd_configured` |
+| VIP | `price_vip` | `price_vip_configured` |
 
-## Bloqueo exacto y siguiente paso mínimo
+Las filas que ya existían quedan en `false`; no hay backfill ni se interpreta retrospectivamente un cero como intencional. Para una aprobación normal se exige el flag de la categoría base (`local`, `general` o `raifd`) y se usa ese importe. Si el operador elige VIP, se exige `price_vip_configured=true` y se usa `price_vip`; VIP reemplaza la tarifa base y no requiere sumar ni aplicar el importe base. En ambos casos, `0 CUP` es válido únicamente cuando el flag aplicable es `true`; un flag falso, nulo o ausente bloquea con `CONFIGURATION_MISSING`.
 
-No es seguro escribir SQL ejecutable ni habilitar la UI: faltan una baseline completa/aprobada y un entorno local gratuito que la contenga; además, la estructura disponible con precios `NOT NULL DEFAULT 0` no distingue de forma demostrable un cero explícito de un cero heredado del default. Una futura migration aprobada debe incorporar una señal explícita por tarifa (o una representación equivalente sin default ambiguo) y definir el error ante precio/configuración ausente. No se debe adivinar el nombre ni el diseño concreto sin la baseline.
+El panel local de precios ahora presenta una casilla explícita por categoría, incluida VIP; cambiar un importe por sí solo no activa ningún flag y cada casilla se persiste independientemente. El guardado continúa limitado a `inscription_admin`; `inscription_ops` no puede editar precios. La lectura conserva compatibilidad con un backend sin las columnas nuevas, pero en ese caso el panel muestra precios en solo lectura y bloquea guardado. Como los flags siguen siendo una propuesta no aplicada, la escritura real queda bloqueada hasta que una fuente de esquema completa y aprobada incorpore esas columnas. No se modificaron grants ni policies. La pantalla QR continúa desactivada.
 
-La propuesta permanece comment-only fuera de `supabase/migrations`; se mantiene intacta la cola offline de Check-in. No se solicitan datos personales, rama Supabase de pago, ni cambios de producción. RLS real queda sin probar.
+## Contrato de QR que se conserva
+
+- Resolver solo la igualdad exacta `participants.event_id = p_event AND participants.qr_token = p_qr_token`; no buscar por lote, nombre, folio, C.I. o prefijo.
+- El escaneo solo consulta. La aprobación ocurre únicamente tras una acción explícita separada.
+- Cada RPC debe validar usuario no anónimo, membresía activa del evento y pertenencia a una comisión de ese evento cuyo scope sea exactamente `inscription_admin` o `inscription_ops`. No hay bypass genérico por `staff` o `coordinator`.
+- El servidor elige el precio y calcula/valida el cupo VIP. La aprobación bloquea el registro exacto y settings; la repetición con la misma decisión es idempotente, una decisión VIP distinta entra en conflicto, y la carrera por la última plaza debe serializarse.
+- Mantener intactas `confirm_participant`, el manifiesto y la cola offline de Check-in. La pantalla QR permanece deliberadamente desactivada hasta revisar y aplicar una implementación aprobada.
+
+## Qué es ejecutable y qué falta
+
+El archivo SQL contiene una propuesta aditiva `ALTER TABLE` en `supabase/proposals`, no en `supabase/migrations`; está etiquetada para no ejecutar y se basa solo en nombres/tipos observados en el inventario parcial. No se afirma que sea aplicable sin revisar la baseline completa. Las firmas y el contrato de lookup/aprobación se dejan como comentarios: no se inventaron cuerpos ejecutables, propietarios, `search_path`, `GRANT`/`REVOKE` o policies sin las definiciones base completas.
+
+Las pruebas unitarias de configuración y el servidor mock usan fixtures sintéticas para comprobar flags independientes, el valor cero explícito, el bloqueo por configuración ausente, autorización/lookup mínimos e idempotencia en el modelo. **No son pruebas de PostgreSQL ni de RLS**, no demuestran los grants/guard reales y no sustituyen pruebas transaccionales de concurrencia. No se leyeron filas de participantes ni valores reales de configuración.
