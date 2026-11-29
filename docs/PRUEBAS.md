@@ -1,4 +1,4 @@
-# Pruebas RLS y en modo avión — para el equipo
+# Pruebas locales y modo avión — para el equipo
 
 ## RLS reproducible
 
@@ -29,56 +29,48 @@ Desde ventanas/perfiles separados y usando las sesiones reales (`anon` sin sesi�
 6. En dos teléfonos, prepara dos dispositivos activos distintos. Escanea el mismo pase sin red en ambos. Al recuperar red, comprueba un `accepted` y un `duplicate`, con una sola fila de `checkins`. No esperes que los dos teléfonos desconectados se conozcan entre sí.
 7. Registra una entrada offline, desactiva el dispositivo en Supabase y reconecta. Debe ir a revisión sin desaparecer. Reactívalo y pulsa Reintentar en revisión: mismo ID, un único resultado servidor. Nunca borres el almacenamiento del teléfono para resolver una cola.
 
-## Auditoría adicional: altas múltiples de Inscripciones sin conexión
+## Integración local: Inscripción, RAIFD, Hospedaje y cuota VIP
 
-### Resultado de inspección local (2026-11-28)
+### Verificaciones ejecutadas en esta rama
 
-#### Verificaciones automatizadas de esta revisión
-
-- `npm run check`: pasó; no reportó errores de TypeScript.
-- `npm run test:unit`: pasó **11/11** pruebas. Incluye pruebas del helper RAIFD y de los conteos de hospedaje.
+- `npm run test:unit`: **90/90** pruebas aprobadas. Incluyen comprobaciones estáticas y mocks; no demuestran el comportamiento real de PostgreSQL, permisos o concurrencia.
+- `npm run check`: completó TypeScript sin errores.
+- `npm run build -- --outDir /tmp/afd2026-integrated-pr-final2`: compiló correctamente; el bundle JavaScript principal fue de 948.73 kB. Vite mostró el aviso de chunk mayor de 500 kB.
 - `git diff --check`: pasó.
-- `supabase/tests/rls.sql` existe como prueba SQL manual, pero no se ejecutó en esta revisión. Su resultado no sustituye una validación con sesiones reales y políticas RLS del proyecto de pruebas.
+- Parser local `pglast`: parseó la migración integrada (45 sentencias) y el borrador QR (8 sentencias); además parseó cinco cuerpos PL/pgSQL y cuatro bloques `DO` de la migración. Esto es análisis sintáctico local, no una ejecución en PostgreSQL.
+- Conteo estático del seed: 63 registros únicos y 105 identidades únicas; las entradas dudosas siguen marcadas para revisión. Una búsqueda del bundle compilado no encontró el componente/ruta del Directorio de comisiones ni los nombres de ejemplo del directorio RAIFD.
+- La revisión del diff no encontró cambios en archivos de Check-in, sincronización, service worker ni cola offline. No se hizo una prueba visual en navegador ni una prueba real en modo avión durante esta integración.
 
-#### Estado actual y cobertura pendiente
+### Contrato de la aplicación
 
-- **Inscripción múltiple/offline: no implementada; no marcar como aprobada.** La pestaña de altas de comisión está bloqueada y no permite guardar registros desde el panel. `RegistrationPage.tsx` envía una inscripción individual en línea mediante `register_participant`. La cola `db.ops` y `src/lib/sync/checkin.ts` son solo para check-in de puerta; no existe cola local ni sincronización offline de altas. La configuración PWA por sí sola no demuestra el flujo offline.
-- **RAIFD: helper probado, panel no integrado.** El helper de cotejo tiene cobertura unitaria, pero no está conectado a una pantalla; `/equipo/raifd` sigue siendo marcador. El panel de inscritos/faltantes y el cotejo con el directorio siguen pendientes. Los tests unitarios del helper no validan la integración con datos reales.
-- **Hospedaje: cobertura parcial.** Las pruebas unitarias actuales cubren conteos, deduplicación por C.I., preferencias contradictorias, C.I. inválida y estados inactivos. Se detectó que el filtro/listado puede incluir filas inactivas mientras `lodgingCounts.ts` las excluye. Falta una prueba de interfaz que asegure que conteos y resultados filtrados usan el mismo criterio. Según el requisito confirmado, probar que se cuenten preinscritos y confirmados, y que una transición de estado no duplique a la persona.
-- **Rol/consulta de Inscripción: falta cobertura de acceso en interfaz.** `InscriptionPanel.tsx` inicia la consulta de participantes antes de rechazar roles sin permiso. Añadir una prueba que compruebe que usuarios fuera de admin/operaciones no disparan la consulta, y que los autorizados cargan solo los campos necesarios. La prueba automatizada de UI no reemplaza la validación de RLS con sesiones reales en un proyecto de pruebas.
-- **Validación de navegador/PWA y RLS real: pendiente.** En esta revisión no se ejecutó build, prueba en navegador, instalación PWA, modo avión, service worker ni prueba con usuarios reales/RLS. No se contactó Supabase.
+- **Formulario público:** registra una sola persona y muestra su pase individual. La C.I. es única por evento; un duplicado se rechaza explícitamente. Si la sesión pública ya tiene un pase, se dirige a «Mi pase» en lugar de reutilizar la identidad para crear una segunda persona.
+- **Altas de equipo:** Inscripción reutiliza los mismos campos y opciones del formulario público, una persona por envío. Cada envío usa `register_inscription_participant`, exige una cuenta de equipo activa con scope exacto `inscription_admin` o `inscription_ops`, registra el actor que hizo el alta y muestra únicamente el QR recién creado. No se crean cuentas anónimas de staff ni se devuelve un pase existente como nuevo.
+- **RAIFD:** el formulario manda el origen seleccionado y el servidor valida el nombre contra un directorio privado. El frontend no contiene el roster ni hace el cotejo local. La RPC `get_raifd_report` es paginada y requiere una membresía activa de la comisión RAIFD del mismo evento; separa inscritos, faltantes exactos y pendientes de revisión, sin devolver C.I., token QR o ID interno. El CSV se genera a partir de esa respuesta.
+- **Origen y opciones Local:** RAIFD, Local o General son opciones excluyentes. Local permite Servicios y Venta de alimento; ambas opciones se validan y persisten como datos estructurados.
+- **VIP:** el máximo es fijo en 100 asignaciones por evento y solo limita la asignación VIP. No limita el total de inscripciones ni las altas de Inscripción. Al agotarse, la acción VIP se desactiva y se mantienen disponibles los registros y confirmaciones sin VIP.
+- **Hospedaje:** el panel es una lectura de las preferencias registradas en Inscripción; no crea, asigna ni confirma alojamientos.
+- **Directorio de comisiones:** se retiraron la pantalla, sus rutas y enlaces. No se borraron usuarios, membresías ni filas de Supabase.
+- **Scope heredado `registration`:** sigue protegiendo el padrón/manifiesto usado por el flujo existente de participantes y Check-in; no aparece en la allowlist de comisiones ni en el directorio eliminado. Se dejó intacto para preservar ese flujo; cambiar su autorización requiere revisar por separado `get_checkin_manifest` y el contrato de Check-in.
+- **Revisión QR:** la pantalla sigue bloqueada por `QR_REVIEW_MIGRATION_APPROVED = false`; no inicia la cámara ni llama a las RPC. Su borrador permanece en `supabase/proposals` y ahora usa también el tope VIP literal de 100.
+- **Check-in/PWA:** no se cambiaron sus pantallas, manifiesto, cola offline ni sincronización.
 
-### Protocolo de aceptación cuando el flujo esté disponible
+### Estado de backend y pruebas pendientes
 
-Ejecutar solo en un proyecto y cuentas de prueba, nunca en producción. Usar una instalación PWA del mismo origen, un usuario de comisión de Inscripciones autorizado y un segundo usuario sin esa autorización. Preparar identidades ficticias y valores de prueba; no introducir datos personales reales.
+La migración `supabase/migrations/20261129200000_integrated_team_registration_raifd_vip.sql` forma parte de la propuesta de esta rama, pero **no se ha aplicado a Supabase real**. No se consultó el catálogo remoto ni se desplegó. El snapshot local es parcial, no una baseline aprobada, y no recuperó siete event triggers. Antes de cualquier aplicación deben revisarse el catálogo actual, los datos, constraints, grants, exposición de esquemas, triggers y el runner de migraciones; el SQL y las pruebas locales no prueban RLS, ACL efectivas, rollback, persistencia ni concurrencia reales.
 
-1. **Autorización y lote:** con el usuario autorizado, guardar consecutivamente al menos tres personas distintas desde el formulario de altas del equipo. Cada alta debe quedar asociada al evento correcto y recibir identificador/folio/QR propios, sin mezclarse con la persona anterior. Repetir con el usuario no autorizado y confirmar que no puede crear registros. Registrar si el producto interpreta “múltiples” como varios envíos consecutivos o como un lote en un solo formulario.
-2. **Captura offline y persistencia:** preparar la PWA en línea y cargar lo que el formulario necesite; activar modo avión y confirmar que la interfaz no presenta errores falsos de éxito servidor. Guardar las tres altas localmente, con estado pendiente visible y un identificador estable por operación. Cerrar y volver a abrir la misma PWA sin red: los datos, el orden y los IDs deben conservarse; una recarga o doble toque no debe crear una copia local. Validar campos obligatorios y confirmar que una alta incompleta no entra en la cola.
-3. **Regreso de conexión:** reactivar la red y observar sincronización automática o iniciar el control manual previsto. Cada operación debe enviar el mismo ID local, quedar confirmada con folio/QR de servidor y desaparecer de pendientes solo tras recibir acuse. Repetir sincronización y comprobar que no aparecen duplicados en el servidor ni folios repetidos. Cortar la red a mitad de lote y verificar que solo se marquen como confirmadas las filas con acuse; las restantes deben conservarse para reintento.
-4. **Respuesta perdida e idempotencia:** en un entorno de prueba instrumentado, permitir el commit de una alta y perder su respuesta antes de que el cliente la procese. El siguiente reintento debe usar el mismo ID de operación y resolver el mismo registro, no crear otra persona/folio. Un corte anterior al commit no sustituye esta prueba.
-5. **Permisos y recuperación:** verificar que la cola está ligada al evento y usuario que creó las altas. Con sesión vencida, renovar con la misma cuenta y sincronizar sin cambiar IDs. Tras revocación de permisos, no borrar ni descartar las filas locales: deben quedar claramente pendientes/bloqueadas para revisión y nunca enviarse bajo otra cuenta.
-6. **Hospedaje:** usar registros de prueba con las opciones de hospedaje previstas y comprobar que los conteos/listados incluyen tanto preinscritos como confirmados. Al pasar una misma persona de preinscrito a confirmado, no debe desaparecer ni contarse dos veces. Revisar que el estado se refleje correctamente tras sincronizar y al volver a cargar los reportes.
-7. **Categorías y VIP:** configurar precios distintos en el proyecto de prueba para las categorías disponibles; no asumir importes predeterminados. Confirmar una persona por categoría y validar que se aplique el valor configurado correspondiente. Para una persona VIP, comprobar que el precio VIP configurado sustituye al precio de su categoría original y no se suma a él. Repetir con una alta capturada offline y comprobar el mismo resultado tras sincronización/confirmación.
-8. **Conservación de PWA:** comprobar que la pantalla de altas y el shell de la app pueden reabrirse en el mismo dispositivo sin red, que el service worker sigue controlando la página y que la cola de check-in existente continúa funcionando. La incorporación de altas offline no debe borrar ni alterar manifests, IDs ni operaciones pendientes de puerta.
+En un entorno de pruebas autorizado queda validar varias altas consecutivas, auditoría del actor, rechazo de C.I. duplicada, el reporte RAIFD con sesiones reales y el límite VIP bajo concurrencia. También siguen pendientes las pruebas RLS y modo avión descritas arriba. No reutilices para registros offline la cola de Check-in.
 
-Antes de iniciar la prueba funcional, definir con el equipo la regla de duplicidad de identidad (por ejemplo, documento ya registrado), el comportamiento esperado al resolver conflictos y qué categorías/estados alimentan cada reporte de hospedaje. Documentar resultados, navegador/dispositivo, usuario de prueba y evidencia por cada caso; no declarar aprobados los casos que no se ejecutaron.
+## RAIFD: protocolo histórico de cotejo de dos pastores
 
+Los siguientes casos documentan un modelo anterior de parejas con dos pastores y no se aplican automáticamente a la transcripción actual de 63 registros, que contiene entradas de una o dos personas y lecturas inciertas. No prueban el reporte actual ni autorizan a tratar coincidencias difusas como confirmadas.
 
-## RAIFD: cotejo de los dos pastores de un registro
+1. **Solo P1 inscrito:** P1 presente y P2 faltante dentro del mismo registro.
+2. **Solo P2 inscrito:** repetir invirtiendo los papeles.
+3. **Orden inverso:** presentar P2 y después P1; el resultado no depende del orden.
+4. **Ambos inscritos:** una inscripción única para cada persona debe completar el registro.
+5. **Duplicados:** duplicar una persona no cuenta como la pareja; el otro pastor sigue faltante.
+6. **Variantes inequívocas:** diferencias de mayúsculas/minúsculas, tildes y espacios solo se aceptan si identifican una identidad de forma única.
+7. **Ambigüedad:** un nombre que pueda corresponder a más de una identidad queda en revisión manual; no se adivina.
+8. **Sin coincidencia:** una persona sintética ajena al directorio no satisface ninguna identidad.
 
-### Preparación
-
-El helper RAIFD tiene pruebas unitarias, pero el cotejo aún no está integrado en el panel: `/equipo/raifd` sigue siendo un marcador. Este apartado define la cobertura de integración/aceptación que falta; no implica que el panel o el cotejo del directorio real ya estén implementados ni probados. Usar como referencia `DIRECTORIOOCT2026.pub` (directorio RAIFD de octubre de 2026). En un entorno de pruebas aislado, elegir un registro que enumere dos pastores y designarlos **P1** y **P2**; crear inscripciones sintéticas con esos nombres y no copiar datos personales al reporte. En cada caso, comparar cada nombre inscrito contra ambos nombres del mismo registro, sin depender del orden en que aparezcan. No hacer asociaciones manuales durante los casos.
-
-### Casos y resultado esperado
-
-1. **Solo P1 inscrito:** una inscripción que coincide únicamente con P1 debe marcar P1 como presente y reportar a P2 como faltante, automáticamente y sin pedir que alguien vincule la pareja.
-2. **Solo P2 inscrito:** repetir invirtiendo los papeles; P2 debe marcarse presente y P1 como faltante.
-3. **Orden inverso:** presentar primero a P2 y después a P1, aunque el directorio los enumere P1/P2. Ambos deben reconocerse y no debe reportarse ningún faltante. Repetir el caso con el orden de entrada invertido para confirmar que el resultado no depende de la secuencia.
-4. **Ambos inscritos:** con una inscripción válida y única para cada pastor, ambos quedan presentes y no se informa faltante.
-5. **Duplicados:** duplicar la inscripción de P1 (mismo registro repetido o dos filas con el nombre de P1). El duplicado puede señalarse por separado, pero solo satisface a P1: P2 sigue faltante. No contar las dos filas de P1 como si fueran la pareja ni ocultar el faltante. Si P1 y P2 están ambos inscritos, un duplicado adicional no cambia el estado de presencia de la pareja.
-6. **Variantes inequívocas:** probar diferencias de mayúsculas/minúsculas, tildes y espacios sobrantes o repetidos que, tras normalización, identifiquen de forma única a P1 o P2. Debe reconocerse al pastor correspondiente y conservarse el resultado de faltante correcto.
-7. **Ambigüedad:** probar un nombre parcial o variante que pueda corresponder a P1 o P2, o a más de un registro. No asignarlo automáticamente ni tratarlo como una coincidencia confirmada; señalar la ambigüedad y dejar el estado de la pareja como no concluyente, sin declarar completa una pareja que no se pudo verificar. No usar coincidencia difusa ni asociación manual para forzar el resultado.
-8. **Sin coincidencia:** inscribir únicamente a una persona sintética cuyo nombre no coincida con P1 ni P2. No asociarla manualmente; reportar a ambos pastores como faltantes y mantener la inscripción no coincidente separada.
-
-Registrar el resultado por caso y comprobar explícitamente que un faltante se calcula contra el otro pastor del mismo registro RAIFD, nunca contra una pareja de otro registro. Si una variante no es inequívoca, reportar la ambigüedad en lugar de adivinar. No declarar aprobada ninguna prueba que no se haya ejecutado.
+Registra resultados solo cuando esas pruebas se ejecuten. Un faltante siempre se calcula contra las identidades del mismo registro; una variante no inequívoca se reporta para revisión, no como coincidencia confirmada.

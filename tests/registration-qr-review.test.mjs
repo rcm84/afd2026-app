@@ -51,7 +51,6 @@ function syntheticParticipant(token, registrationNumber, priceCategory = 'local'
 }
 
 function makeMockServer({
-  capacity = 1,
   participants,
   settingsAvailable = true,
   priceOverrides = {},
@@ -72,7 +71,7 @@ function makeMockServer({
     price_raifd_configured: false,
     price_vip_configured: false,
     vip_used: 0,
-    vip_quota: capacity,
+    vip_quota: 100,
     ...priceOverrides,
   } : null;
   // Mapea el diseño propuesto; estos mocks no validan un esquema ni RLS reales.
@@ -191,7 +190,7 @@ function makeMockServer({
     }
     const amount = price(category);
     if (amount == null) return {data: null, error: {message: 'CONFIGURATION_MISSING'}};
-    if (args.p_make_vip && settings.vip_used >= settings.vip_quota) {
+    if (args.p_make_vip && settings.vip_used >= 100) {
       return {data: null, error: {message: 'VIP_QUOTA_EXHAUSTED'}};
     }
 
@@ -571,15 +570,34 @@ test('una decisión VIP distinta tras confirmar produce conflicto sin mutación'
   assert.equal(db.settings.vip_used, 1);
 });
 
+test('al llegar a 100 se bloquea solo VIP; una confirmación no VIP sigue disponible', async () => {
+  const db = makeConfiguredMockServer({priceOverrides: {vip_used: 100}});
+  const nonVip = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
+  assert.equal((await nonVip.lookup(QR_A)).ok, true);
+  const confirmed = await nonVip.confirm(false);
+  assert.equal(confirmed.ok, true);
+  assert.equal(db.rows[0].confirmation_status, 'confirmado');
+  assert.equal(db.rows[0].is_vip, false);
+  assert.equal(db.settings.vip_used, 100);
+
+  const vip = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
+  assert.equal((await vip.lookup(`AFD1:${EVENT}:${TOKEN_B}`)).ok, true);
+  const rejected = await vip.confirm(true);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.error, 'VIP_QUOTA_EXHAUSTED');
+  assert.equal(db.rows[1].confirmation_status, 'preinscrito');
+  assert.equal(db.settings.vip_used, 100);
+});
+
 test('carrera mock por el último cupo VIP solo permite una aprobación', async () => {
-  const db = makeConfiguredMockServer({capacity: 1});
+  const db = makeConfiguredMockServer({priceOverrides: {vip_used: 99}});
   const admin = createRegistrationQrActions(db.client({userId: 'admin'}), EVENT);
   const ops = createRegistrationQrActions(db.client({userId: 'ops'}), EVENT);
   await Promise.all([admin.lookup(QR_A), ops.lookup(`AFD1:${EVENT}:${TOKEN_B}`)]);
   const results = await Promise.all([admin.confirm(true), ops.confirm(true)]);
   assert.equal(results.filter((result) => result.ok).length, 1);
   assert.equal(results.filter((result) => result.error === 'VIP_QUOTA_EXHAUSTED').length, 1);
-  assert.equal(db.settings.vip_used, 1);
+  assert.equal(db.settings.vip_used, 100);
   assert.equal(db.rows.filter((row) => row.is_vip).length, 1);
 });
 
@@ -629,7 +647,8 @@ test('SQL RPC propuesto: funciones separadas, exact lookup, mínimos datos y sin
   assert.match(approval, /price_general_configured/);
   assert.match(approval, /price_raifd_configured/);
   assert.match(approval, /price_vip_configured/);
-  assert.match(approval, /vip_used[\s\S]*vip_quota/);
+  assert.match(approval, /vip_used[\s\S]*vip_used >= 100/);
+  assert.doesNotMatch(approval, /v_settings\.vip_quota/);
   assert.match(approval, /already_confirmed[\s\S]*CONFLICT/);
 });
 

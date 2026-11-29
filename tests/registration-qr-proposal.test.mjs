@@ -86,7 +86,8 @@ test('aprobación requiere preinscripción activa, precios con flags, cuota bloq
   assert.match(approval, /FOR UPDATE/);
   assert.match(approval, /status IS DISTINCT FROM 'active'[\s\S]*confirmation_status IS DISTINCT FROM 'preinscrito'/);
   for (const flag of flags) assert.ok(approval.includes(flag), `${flag} must guard a price`);
-  assert.match(approval, /IF p_make_vip IS TRUE THEN[\s\S]*price_vip_configured[\s\S]*price_vip[\s\S]*vip_used[\s\S]*vip_quota/);
+  assert.match(approval, /IF p_make_vip IS TRUE THEN[\s\S]*price_vip_configured[\s\S]*price_vip[\s\S]*vip_used[\s\S]*vip_used >= 100/);
+  assert.doesNotMatch(approval, /v_settings\.vip_quota/);
   assert.match(approval, /already_confirmed[\s\S]*CONFLICT/);
   assert.match(approval, /GET DIAGNOSTICS v_rows = ROW_COUNT/);
   assert.match(contract, /Una repetición con la misma decisión es idempotente/);

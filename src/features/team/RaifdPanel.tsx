@@ -1,144 +1,145 @@
 // @ts-nocheck
-import {useMemo} from 'react';
 import {Card, Heading} from '../../shared/ui';
 import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
-import {
-  adaptRaifdParticipants,
-  matchRaifdPairsWithValidatedDirectory,
-  visibleRaifdParticipants,
-} from './raifdMatching.js';
+import {raifdReportToCsv} from './raifdReportCsv.js';
 
-// No existe aún una fuente segura y validada para el directorio de parejas.
-// Se mantiene null para no convertir una fuente vacía en falsos faltantes.
-const validatedDirectory = null;
+const PAGE_SIZE = 100;
+const statusLabel = {registered: 'Inscrito', missing: 'Falta', review: 'Revisión manual'};
+const reviewLabel = {
+  directory_source_needs_manual_review: 'Lectura del directorio pendiente de cotejo con la fuente original.',
+  ambiguous_directory_alias: 'El nombre coincide con más de una persona del directorio.',
+  multiple_active_raifd_participants: 'Hay más de una inscripción activa para esta persona.',
+  empty_participant_name: 'La inscripción no tiene nombre cotejable.',
+  no_exact_directory_match: 'No hay coincidencia exacta; revisar manualmente antes de concluir que falta.',
+  duplicate_or_unreviewed_match: 'La coincidencia es duplicada o la entrada requiere revisión manual.',
+};
+
+function downloadReport(report) {
+  const generatedAt = report.generated_at || new Date().toISOString();
+  const blob = new Blob([`\uFEFF${raifdReportToCsv(report)}`], {type: 'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `reporte-raifd-${generatedAt.slice(0, 10)}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function RaifdPanel() {
   const access = useTeamAccess();
   const allowed = !!(
     access.value &&
-    (access.value.coordinator || access.value.commissions.some((commission) => commission.scope === 'raifd'))
+    access.value.commissions.some((commission) => commission.scope === 'raifd')
   );
   const canRead = allowed && !access.error;
 
   const data = useData(
-    canRead ? `raifd-panel:${access.value.userId}:${access.value.eventId}` : null,
+    canRead ? `raifd-report:${access.value.userId}:${access.value.eventId}` : null,
     async () => {
       if (!canRead || !access.value) throw Error('Sin acceso a RAIFD.');
-      const rows = [];
-      for (let offset = 0; ; offset += 500) {
-        const {data: page, error} = await sb
-          .from('participants')
-          .select('id,full_name')
-          .eq('event_id', access.value.eventId)
-          .eq('origin_kind', 'raifd')
-          .eq('status', 'active')
-          .order('full_name', {ascending: true})
-          .order('id', {ascending: true})
-          .range(offset, offset + 499);
+      let report = null;
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const {data: page, error} = await sb.rpc('get_raifd_report', {
+          p_event: access.value.eventId,
+          p_offset: offset,
+          p_limit: PAGE_SIZE,
+        });
         if (error) throw error;
-        rows.push(...(page || []));
-        if (!page || page.length < 500) break;
+        if (!page || !Array.isArray(page.entries) || !Array.isArray(page.participant_review)) {
+          throw Error('El servidor devolvió un reporte RAIFD incompleto.');
+        }
+        if (!report) report = {...page, entries: [], participant_review: []};
+        report.entries.push(...page.entries);
+        report.participant_review.push(...page.participant_review);
+        if (page.entries.length < PAGE_SIZE && page.participant_review.length < PAGE_SIZE) break;
       }
-      return rows;
+      return report;
     },
-    {cache: false},
-  );
-
-  const mappedParticipants = useMemo(() => adaptRaifdParticipants(data.value || []), [data.value]);
-  const participants = useMemo(
-    () => visibleRaifdParticipants({
-      authorized: canRead,
-      authorizationError: access.error,
-      dataError: data.error,
-      participants: mappedParticipants,
-    }),
-    [canRead, access.error, data.error, mappedParticipants],
-  );
-  const matchResult = useMemo(
-    () => matchRaifdPairsWithValidatedDirectory(participants, validatedDirectory),
-    [participants],
+    {cache: false, live: true},
   );
 
   if (access.error) {
-    return (
-      <main className="page">
-        <p role="alert">No se pudo verificar el acceso a RAIFD. Los nombres están ocultos. {access.error}</p>
-      </main>
-    );
+    return <main className="page"><p role="alert">No se pudo verificar el acceso a RAIFD. No se muestran nombres. {access.error}</p></main>;
   }
-
   if (access.value && !allowed) {
-    return (
-      <main className="page">
-        <p role="alert">Sin acceso a RAIFD.</p>
-      </main>
-    );
+    return <main className="page"><p role="alert">Sin acceso a RAIFD.</p></main>;
   }
-
   if (!access.value && !access.error) {
-    return (
-      <main className="page">
-        <p role="status">Verificando acceso del equipo…</p>
-      </main>
-    );
+    return <main className="page"><p role="status">Verificando acceso del equipo…</p></main>;
   }
 
+  const report = data.value;
+  const summary = report?.summary;
   return (
     <main className="page stack">
       <Heading title="Comisión RAIFD">
-        Revisión preliminar de nombres; el cotejo no asigna ni cambia inscripciones.
+        Reporte obtenido y cotejado en el servidor. Solo una membresía activa de la comisión RAIFD puede consultar los nombres.
       </Heading>
-      {data.error && <p role="alert">{msg(data.error)}. Los nombres cargados previamente están ocultos.</p>}
-      {data.value && !data.error && <p className="muted">{participants.length} participante(s) RAIFD activo(s).</p>}
+      {data.error && <Card><p role="alert">No se pudo cargar el reporte del servidor: {msg(data.error)}. No se muestra información guardada anteriormente.</p></Card>}
+      {!data.error && !report && <Card><p role="status">Cargando reporte RAIFD…</p></Card>}
+      {!data.error && report && (
+        <>
+          <Card>
+            <div className="stack">
+              <p className="muted">
+                {summary?.directory_people ?? 0} personas en {summary?.directory_records ?? 0} registros del directorio · {summary?.active_raifd_registrations ?? 0} inscripciones RAIFD activas · reporte generado {new Date(report.generated_at).toLocaleString('es-ES')}.
+              </p>
+              <div className="row" style={{gap: 8, flexWrap: 'wrap'}}>
+                <button className="btn btn-secondary" type="button" onClick={data.refresh}>Actualizar reporte</button>
+                <button className="btn btn-staff" type="button" onClick={() => downloadReport(report)}>Descargar reporte CSV</button>
+              </div>
+            </div>
+          </Card>
 
-      {matchResult ? (
-        <Card>
-          <h2>Cotejo del directorio validado</h2>
-          <p>
-            {matchResult.pairs.filter((pair) => pair.status === 'complete').length} completas ·{' '}
-            {matchResult.pairs.filter((pair) => pair.status === 'partial').length} parciales ·{' '}
-            {matchResult.pairs.filter((pair) => pair.status === 'absent').length} sin coincidencias ·{' '}
-            {matchResult.pairs.filter((pair) => pair.status === 'review').length} para revisión
-          </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Pareja</th><th>Estado</th><th>Nombre(s) por revisar</th></tr>
-              </thead>
-              <tbody>
-                {matchResult.pairs.map((pair) => (
-                  <tr key={pair.pairId}>
-                    <td>{pair.pastorNames.join(' / ')}</td>
-                    <td>{pair.status}</td>
-                    <td>{pair.missingNames.join(', ') || (pair.requiresManualReview ? 'Revisión manual' : '—')}</td>
-                  </tr>
+          <Card>
+            <h2>Resumen</h2>
+            <p>{summary?.registered ?? 0} inscritos con coincidencia clara · {summary?.missing_exact_match ?? 0} sin coincidencia exacta · {summary?.review ?? 0} para revisión manual.</p>
+            <p className="muted">Las entradas dudosas, las coincidencias ambiguas y las inscripciones duplicadas quedan en revisión; no se marcan automáticamente como inscritos ni faltantes.</p>
+          </Card>
+
+          <Card>
+            <h2>Pastores y pastoras del directorio</h2>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Nombre del directorio</th><th>Congregación/ministro</th><th>Geografía</th><th>Estado</th><th>Inscripción coincidente / revisión</th></tr>
+                </thead>
+                <tbody>
+                  {report.entries.map((entry) => (
+                    <tr key={`${entry.section}-${entry.printed_number}-${entry.name}`}>
+                      <td>{entry.name}</td>
+                      <td>{entry.ministry || '—'}</td>
+                      <td>{entry.geography || '—'}</td>
+                      <td>{statusLabel[entry.status] || 'Revisión manual'}</td>
+                      <td>
+                        {entry.matched_participant_name || '—'}
+                        {entry.review_reason && <p className="muted">{reviewLabel[entry.review_reason] || 'Revisión manual requerida.'}</p>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card>
+            <h2>Inscripciones RAIFD pendientes de cotejo</h2>
+            {!report.participant_review.length ? <p>No hay inscripciones pendientes de cotejo manual.</p> : (
+              <ul>
+                {report.participant_review.map((participant) => (
+                  <li key={`${participant.registration_number}-${participant.name}`}>
+                    {participant.name} · folio {participant.registration_number} — {reviewLabel[participant.reason] || 'Revisión manual requerida.'}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : (
-        <Card>
-          <h2>Directorio pendiente de validación</h2>
-          <p>
-            No se calculan ni muestran faltantes hasta validar una fuente segura con identificadores y los nombres de ambos pastores. El archivo público actual no se usa para evitar mezclar datos personales.
-          </p>
-        </Card>
+              </ul>
+            )}
+          </Card>
+        </>
       )}
-
-      <Card>
-        <h2>Participantes RAIFD</h2>
-        {data.error && <p>No se pudo cargar el padrón.</p>}
-        {!data.error && !data.value && <p>Cargando…</p>}
-        {!data.error && data.value && participants.length === 0 && <p>No hay participantes RAIFD activos.</p>}
-        {!!participants.length && (
-          <ul>
-            {participants.map((participant) => <li key={participant.id}>{participant.name}</li>)}
-          </ul>
-        )}
-      </Card>
     </main>
   );
 }
