@@ -49,10 +49,35 @@ test('bloqueos de baseline y permisos se documentan sin declarar cobertura RLS r
   assert.match(doc, /se recuperaron cuerpos de las funciones.*constraints.*índices.*triggers.*policies.*grants/i);
   assert.match(doc, /event triggers.*solo por metadatos.*no se inventó DDL/i);
   assert.match(doc, /no hay trigger por fila sobre `inscription_settings`/i);
-  assert.match(doc, /no hay propuesta ejecutable aprobada/i);
+  assert.match(doc, /no contiene cuerpos ejecutables de RPC/i);
   assert.match(sql, /el archivo debe permanecer comment-only/i);
   assert.match(sql, /no representa una[\s\S]*implementación lista para ejecutar/i);
   assert.match(doc, /no evidencia de seguridad del backend actual/i);
+});
+
+test('el borrador añade cuatro flags default false y deja pendientes los cuerpos RPC', () => {
+  const status = readFileSync('docs/proposals/UNAPPLIED_registration_qr_implementation_status.md', 'utf8');
+  const rpcSql = readFileSync('supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql', 'utf8');
+  assert.match(rpcSql, /ALTER TABLE public\.inscription_settings/);
+  for (const flag of [
+    'price_local_configured',
+    'price_general_configured',
+    'price_raifd_configured',
+    'price_vip_configured',
+  ]) {
+    assert.match(rpcSql, new RegExp(`ADD COLUMN IF NOT EXISTS ${flag} boolean NOT NULL DEFAULT false`));
+    assert.ok(status.includes(flag), `${flag} must be documented`);
+  }
+  assert.match(rpcSql, /filas previas quedan sin configurar/);
+  assert.match(rpcSql, /no reciben backfill/i);
+  assert.doesNotMatch(rpcSql, /UPDATE\s+public\.inscription_settings/i);
+  assert.match(rpcSql, /p_make_vip=false[\s\S]*flag correspondiente no es TRUE[\s\S]*price_\*/);
+  assert.match(rpcSql, /p_make_vip=true[\s\S]*price_vip_configured IS TRUE[\s\S]*price_vip/);
+  assert.match(rpcSql, /VIP sustituye la tarifa base/);
+  assert.match(rpcSql, /Idempotencia antes de exigir flags\/precio/);
+  assert.match(rpcSql, /sin baseline completa[\s\S]*no inventar[\s\S]*cuerpos/);
+  assert.doesNotMatch(rpcSql, /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION/i);
+  assert.match(status, /No son pruebas de PostgreSQL ni de RLS/i);
 });
 
 test('propuesta no reutiliza el manifiesto ni la mutación amplia para el flujo QR', () => {

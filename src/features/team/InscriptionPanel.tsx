@@ -1,11 +1,18 @@
 // @ts-nocheck
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Card, Heading} from '../../shared/ui';
 import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {Link} from 'react-router-dom';
 import {useTeamAccess} from './access';
 import {activeParticipantRows, countLodgingRequestsIfReady} from './lodgingCounts';
+import {
+  buildPriceSettingsPayload,
+  canEditRegistrationPrices,
+  isMissingPriceConfigurationColumns,
+  isPriceConfigured,
+  REGISTRATION_PRICE_CATEGORIES,
+} from './registrationPriceConfig';
 
 const money = (n) => new Intl.NumberFormat('es-CU', {maximumFractionDigits: 2}).format(Number(n) || 0);
 const hospedajeLabel = {tengo: 'Tengo hospedaje', necesito: 'Necesito hospedaje', pago: 'Quiere pago'};
@@ -16,7 +23,7 @@ const maskedIdentity = (value) => {
 
 export default function InscriptionPanel() {
   const access = useTeamAccess();
-  const isAdmin = !!access.value?.inscriptionAdmin;
+  const isAdmin = canEditRegistrationPrices(access.value);
   const isOps = !!access.value?.inscriptionOps;
   const canAccess = isAdmin || isOps;
   const [tab, setTab] = useState(isOps ? 'puerta' : 'lista');
@@ -29,6 +36,7 @@ export default function InscriptionPanel() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [prices, setPrices] = useState({local: '', general: '', vip: '', raifd: ''});
+  const [priceConfiguredOverrides, setPriceConfiguredOverrides] = useState({});
 
   const data = useData(
     canAccess ? `inscription:${access.value.eventId}:${isOps ? 'ops' : 'admin'}` : null,
@@ -51,18 +59,37 @@ export default function InscriptionPanel() {
         rows.push(...(page || []));
         if (!page || page.length < 500) break;
       }
-      const {data: settings} = await sb
+      const settingsFields = 'vip_used,vip_quota,price_local,price_general,price_vip,price_raifd';
+      const configuredFields = `${settingsFields},price_local_configured,price_general_configured,price_raifd_configured,price_vip_configured`;
+      const {data: settings, error: settingsError} = await sb
         .from('inscription_settings')
-        .select('vip_used,vip_quota,price_local,price_general,price_vip,price_raifd')
+        .select(configuredFields)
         .eq('event_id', eventId)
         .maybeSingle();
-      return {ev: {id: eventId}, rows, settings};
+      if (settingsError) {
+        if (!isMissingPriceConfigurationColumns(settingsError)) throw settingsError;
+        const {data: legacySettings, error: legacySettingsError} = await sb
+          .from('inscription_settings')
+          .select(settingsFields)
+          .eq('event_id', eventId)
+          .maybeSingle();
+        if (legacySettingsError) throw legacySettingsError;
+        return {ev: {id: eventId}, rows, settings: legacySettings, priceConfigSchemaAvailable: false};
+      }
+      return {ev: {id: eventId}, rows, settings, priceConfigSchemaAvailable: true};
     },
     {cache: false},
   );
 
   const rows = useMemo(() => activeParticipantRows(data.value?.rows || []), [data.value?.rows]);
   const settings = data.value?.settings;
+  const priceConfigSchemaAvailable = data.value?.priceConfigSchemaAvailable;
+  useEffect(() => {
+    setPriceConfiguredOverrides({});
+  }, [settings]);
+  const isCategoryConfigured = (categoryKey) => Object.prototype.hasOwnProperty.call(priceConfiguredOverrides, categoryKey)
+    ? priceConfiguredOverrides[categoryKey] === true
+    : isPriceConfigured(settings, categoryKey);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -130,20 +157,23 @@ export default function InscriptionPanel() {
   async function savePrices(e) {
     e.preventDefault();
     if (!isAdmin || !data.value) return;
+    if (!priceConfigSchemaAvailable) {
+      setStatus('No se puede guardar la configuración explícita: falta aplicar el esquema pendiente de los flags de precios.');
+      return;
+    }
     setBusy(true);
     setStatus('');
     try {
-      const payload = {
-        event_id: data.value.ev.id,
-        price_local: Number(prices.local || settings?.price_local || 0),
-        price_general: Number(prices.general || settings?.price_general || 0),
-        price_vip: Number(prices.vip || settings?.price_vip || 0),
-        price_raifd: Number(prices.raifd || settings?.price_raifd || 0),
-        updated_at: new Date().toISOString(),
-      };
+      const payload = buildPriceSettingsPayload({
+        eventId: data.value.ev.id,
+        prices,
+        configuredOverrides: priceConfiguredOverrides,
+        settings,
+        updatedAt: new Date().toISOString(),
+      });
       const {error} = await sb.from('inscription_settings').upsert(payload);
       if (error) throw error;
-      setStatus('Precios actualizados (CUP).');
+      setStatus('Precios y configuración explícita actualizados (CUP).');
       data.refresh();
     } catch (err) {
       setStatus(msg(err));
@@ -389,24 +419,39 @@ export default function InscriptionPanel() {
             {money(settings?.price_vip)} · RAIFD {money(settings?.price_raifd)}
           </p>
           <p className="muted">Al marcar VIP, el precio VIP sustituye al precio de la categoría; no se suma.</p>
+          {priceConfigSchemaAvailable === false && (
+            <p role="alert">El esquema todavía no incluye los flags de configuración por categoría. Los importes se muestran en solo lectura hasta que las columnas propuestas estén disponibles en el backend.</p>
+          )}
+          <p className="muted">Cada tarifa debe marcarse por separado como configurada. Un importe de 0 CUP es válido solo si su casilla está marcada.</p>
           <form className="stack" onSubmit={savePrices}>
-            <label>
-              Local
-              <input type="number" min={0} step="0.01" value={prices.local} onChange={(e) => setPrices({...prices, local: e.target.value})} placeholder={String(settings?.price_local ?? 0)} />
-            </label>
-            <label>
-              General
-              <input type="number" min={0} step="0.01" value={prices.general} onChange={(e) => setPrices({...prices, general: e.target.value})} placeholder={String(settings?.price_general ?? 0)} />
-            </label>
-            <label>
-              VIP
-              <input type="number" min={0} step="0.01" value={prices.vip} onChange={(e) => setPrices({...prices, vip: e.target.value})} placeholder={String(settings?.price_vip ?? 0)} />
-            </label>
-            <label>
-              RAIFD
-              <input type="number" min={0} step="0.01" value={prices.raifd} onChange={(e) => setPrices({...prices, raifd: e.target.value})} placeholder={String(settings?.price_raifd ?? 0)} />
-            </label>
-            <button className="btn btn-primary" disabled={busy}>
+            {REGISTRATION_PRICE_CATEGORIES.map(({key, label, amountField}) => (
+              <div className="stack" key={key}>
+                <label>
+                  {label} (CUP)
+                  <input
+                    aria-label={`Precio ${label} en CUP`}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={prices[key]}
+                    onChange={(e) => setPrices({...prices, [key]: e.target.value})}
+                    placeholder={String(settings?.[amountField] ?? 0)}
+                    disabled={busy || !priceConfigSchemaAvailable}
+                  />
+                </label>
+                <label className="row" style={{gap: 8, alignItems: 'center'}}>
+                  <input
+                    aria-label={`Precio ${label} configurado explícitamente`}
+                    type="checkbox"
+                    checked={isCategoryConfigured(key)}
+                    onChange={(e) => setPriceConfiguredOverrides({...priceConfiguredOverrides, [key]: e.target.checked})}
+                    disabled={busy || !priceConfigSchemaAvailable}
+                  />
+                  Configurado explícitamente (incluye 0 CUP)
+                </label>
+              </div>
+            ))}
+            <button className="btn btn-primary" disabled={busy || !priceConfigSchemaAvailable}>
               Guardar precios
             </button>
           </form>
