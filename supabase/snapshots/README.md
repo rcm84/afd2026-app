@@ -1,7 +1,7 @@
 # Inventario estructural parcial de afd2026
 
 > **PARTIAL STRUCTURAL INVENTORY / NOT AN APPROVED BASELINE / NOT FOR APPLYING**
-> **INVENTARIO ESTRUCTURAL PARCIAL / LÍNEA BASE NO APROBADA / NO APLICAR.** Lectura local de solo metadatos, observada el 2026-11-28. No es una migración, no representa un baseline aprobado y no debe usarse para preparar SQL ejecutable.
+> **INVENTARIO ESTRUCTURAL PARCIAL / LÍNEA BASE NO APROBADA / NO APLICAR.** Lectura local de solo metadatos, observada el 2026-11-28. No es una migración ni un baseline aprobado y no autoriza aplicar SQL. Algunos metadatos verificados se usaron solo como referencia acotada para el borrador QR local de revisión; los siete event triggers faltantes y cualquier diferencia posterior deben revisarse antes de aplicar DDL.
 
 ## Cobertura observada y límite de completitud
 
@@ -23,9 +23,11 @@ Los 10 grants de `public.register_participant` que se veían duplicados por nomb
 
 Los metadatos recuperados permiten revisar varios aspectos del contrato QR: firmas/owners/grants de funciones, columnas, constraints, índices, triggers por fila y policies, con IDs cotejables. `public.confirm_participant` y `public.afd_is_event_staff` conservan cuerpos observados como texto de catálogo; esto no demuestra seguridad en runtime. La policy `participants_staff_select` referencia `afd_is_event_staff`, y `inscription_settings_staff` está incluida para revisión.
 
-La propuesta QR permanece **comment-only**, no modifica ni ejecuta SQL, no altera RLS ni cambia usuarios o datos. Su matriz de producto distingue `inscription_admin` con control total, incluso revisar y aprobar, e `inscription_ops`, que puede preinscribir, revisar y aprobar. Esto es un contrato de revisión, no evidencia de que la UI lo implemente; `src/features/team/InscriptionPanel.tsx` aún limita acciones de confirmación/puerta/altas a `isOps`.
+Este JSON y la observación de este README son históricos al 2026-11-28. En una actualización del 2026-11-29, el propietario informó que `registration_price_configuration_flags` ya se aplicó en `afd2026`: los cuatro flags boolean `NOT NULL DEFAULT false` existen, las filas históricas siguen `false` y no se aplicó otro DDL. PR #9 está fusionada en `main` e incluye la UI de configuración de precios por flag. No se cambió este snapshot para simular que contenía esa migración.
 
-Los siete cuerpos de event triggers son **no críticos para revisar esta propuesta QR inerte**, pero su ausencia **sí bloquea evaluar cualquier DDL ejecutable futuro**. Deben recuperarse y revisarse antes de esa evaluación.
+El contrato comment-only original fue sustituido localmente por `supabase/proposals/UNAPPLIED_registration_qr_rpc_contract.sql`, que contiene dos RPC propuestas para revisión. Una RPC es una función PostgreSQL del proyecto existente `afd2026`, no una rama/proyecto Supabase separado; no se afirma que una RPC por sí sola genere costos adicionales. El borrador sigue sin aplicarse y no es una migración; el archivo de estado actual es `docs/proposals/UNAPPLIED_registration_qr_implementation_status.md`. El equipo no ha validado la seguridad en runtime y la UI QR sigue bloqueada. La matriz de producto exige `inscription_admin` o `inscription_ops` exactos para el flujo QR; la UI actual de precios limita edición a `inscription_admin`.
+
+Los siete cuerpos de event triggers no están recuperados. Su ausencia no altera la descripción histórica del snapshot, pero **bloquea evaluar o aplicar DDL ejecutable**. Deben recuperarse y revisarse antes de cualquier ejecución autorizada.
 
 ## Metadata inerte, privacidad y límites
 
