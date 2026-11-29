@@ -15,7 +15,7 @@ const errorText = {
   CONFIGURATION_MISSING: 'Falta la configuración de precios para este evento; no se creará una por defecto.',
   INVALID_PRICE_CATEGORY: 'La categoría de precio no es válida para esta inscripción.',
   PARTICIPANT_INELIGIBLE: 'Esta inscripción no se puede aprobar en su estado actual.',
-  VIP_QUOTA_EXHAUSTED: 'No quedan plazas VIP disponibles.',
+  VIP_QUOTA_EXHAUSTED: 'Se agotaron las 100 plazas VIP. La confirmación sin VIP puede continuar.',
   ALREADY_CONFIRMED: 'Esta inscripción ya fue confirmada.',
   CONFLICT: 'La inscripción cambió. Vuelve a consultarla antes de intentar otra acción.',
   QR_NOT_LOOKED_UP: 'Primero consulta un QR válido.',
@@ -49,6 +49,7 @@ function RegistrationQrReviewDisabledPage() {
         <h2>Función desactivada</h2>
         <p>La integración está preparada detrás de una compuerta apagada. Mientras siga así, esta pantalla no consulta las RPC ni solicita acceso a la cámara. Falta una prueba controlada con una cuenta autorizada de Inscripción y la autorización explícita para activarla; la confirmación seguirá siendo una acción separada del escaneo.</p>
         <p>El servidor debe exigir el flag de la tarifa elegida: 0 CUP solo es válido si está configurado explícitamente; si falta la configuración o el importe, debe bloquear sin crear valores por defecto.</p>
+        <p>El límite VIP es fijo: 100 asignaciones por evento. Al agotarse, solo se bloquea asignar VIP; las confirmaciones sin VIP continúan disponibles.</p>
         <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
         <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
       </Card>
@@ -262,6 +263,7 @@ function RegistrationQrReviewEnabledPage() {
           <h2>Función desactivada</h2>
           <p>La integración está preparada detrás de una compuerta apagada. Mientras siga así, esta pantalla no consulta las RPC ni solicita acceso a la cámara. Falta una prueba controlada con una cuenta autorizada de Inscripción y la autorización explícita para activarla; la confirmación seguirá siendo una acción separada del escaneo.</p>
           <p>El servidor debe exigir el flag de la tarifa elegida: 0 CUP solo es válido si está configurado explícitamente; si falta la configuración o el importe, debe bloquear sin crear valores por defecto.</p>
+          <p>El límite VIP es fijo: 100 asignaciones por evento. Al agotarse, solo se bloquea asignar VIP; las confirmaciones sin VIP continúan disponibles.</p>
           <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
           <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
         </Card>

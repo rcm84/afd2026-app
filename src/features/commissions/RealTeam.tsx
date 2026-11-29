@@ -18,7 +18,6 @@ export function Team({coord = false}: {coord?: boolean}) {
   return <main className="page"><Heading title={coord ? 'Coordinación' : 'Equipo AFD'}/><div className="grid-cards"><Card><div className="stack">{coord ? <>
     <Action to="/coordinacion/agenda" tone="staff">Editar agenda</Action>
     <Action to="/coordinacion/participantes" tone="staff">Participantes</Action>
-    <Action to="/coordinacion/comisiones" tone="secondary">Directorio de comisiones</Action>
     <Action to="/equipo/venta-libros" tone="secondary">Venta de libros</Action>
   </> : booksOnly ? <>
     <Action to="/equipo/venta-libros" tone="staff">{booksAdmin && !booksSell ? 'Admin inventario libros' : booksSell && !booksAdmin ? 'Punto de venta libros' : 'Venta de libros'}</Action>
@@ -26,7 +25,6 @@ export function Team({coord = false}: {coord?: boolean}) {
   </> : <>
     <Action to="/equipo/puerta" tone="staff">Abrir puerta</Action>
     <Action to="/equipo/sincronizacion" tone="gold">Ver sincronización</Action>
-    <Action to="/equipo/directorio-comisiones" tone="secondary">Directorio de comisiones</Action>
     <Action to="/equipo/participantes" tone="secondary">Participantes</Action>
     <Action to="/equipo/hospedaje" tone="secondary">Hospedaje</Action>
     {(booksAdmin || booksSell) && <Action to="/equipo/venta-libros" tone="secondary">Venta de libros</Action>}

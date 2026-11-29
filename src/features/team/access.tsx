@@ -51,6 +51,5 @@ export function PanelLinks(){
  if(a.booksAdmin||a.booksSell) links.push(['/equipo/venta-libros','Venta de libros']);
  if(a.financeAdmin||a.financeOps) links.push(['/equipo/finanzas','Finanzas']);
  if(a.coordinator||a.commissions.some(c=>c.scope==='raifd')) links.push(['/equipo/raifd','RAIFD']);
- if(a.coordinator) links.push(['/equipo/directorio-comisiones','Directorio de comisiones']);
  return <nav className="nav" aria-label="Paneles operativos">{links.map(([p,label])=><Link key={p} to={p}>{label}</Link>)}</nav>;
 }

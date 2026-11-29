@@ -6,6 +6,7 @@ import {useData} from '../../lib/supabase/data';
 import {Link} from 'react-router-dom';
 import {useTeamAccess} from './access';
 import {activeParticipantRows, countLodgingRequestsIfReady} from './lodgingCounts';
+import RegistrationForm from '../registration/RegistrationForm';
 import {
   buildPriceSettingsPayload,
   canEditRegistrationPrices,
@@ -25,6 +26,7 @@ export default function InscriptionPanel() {
   const access = useTeamAccess();
   const isAdmin = canEditRegistrationPrices(access.value);
   const isOps = !!access.value?.inscriptionOps;
+  const canOperate = isAdmin || isOps;
   const canAccess = isAdmin || isOps;
   const [tab, setTab] = useState(isOps ? 'puerta' : 'lista');
   const [q, setQ] = useState('');
@@ -47,7 +49,7 @@ export default function InscriptionPanel() {
       for (let offset = 0; ; offset += 500) {
         const {data: page, error} = await sb
           .from('participants')
-          .select(isOps
+          .select(canOperate
             ? 'id,full_name,cobertura,province,hospedaje,origin_kind,is_vip,confirmation_status,registration_number,created_at,status,carnet_identidad,qr_token'
             : 'id,full_name,cobertura,province,hospedaje,origin_kind,is_vip,confirmation_status,registration_number,created_at,status')
           .eq('event_id', eventId)
@@ -59,7 +61,7 @@ export default function InscriptionPanel() {
         rows.push(...(page || []));
         if (!page || page.length < 500) break;
       }
-      const settingsFields = 'vip_used,vip_quota,price_local,price_general,price_vip,price_raifd';
+      const settingsFields = 'vip_used,price_local,price_general,price_vip,price_raifd';
       const configuredFields = `${settingsFields},price_local_configured,price_general_configured,price_raifd_configured,price_vip_configured`;
       const {data: settings, error: settingsError} = await sb
         .from('inscription_settings')
@@ -103,12 +105,12 @@ export default function InscriptionPanel() {
       if (!needle) return true;
       return (
         String(r.full_name || '').toLowerCase().includes(needle) ||
-        (isOps && String(r.carnet_identidad || '').includes(needle)) ||
-        (isOps && String(r.qr_token || '').toLowerCase().includes(needle)) ||
+        (canOperate && String(r.carnet_identidad || '').includes(needle)) ||
+        (canOperate && String(r.qr_token || '').toLowerCase().includes(needle)) ||
         String(r.registration_number || '').includes(needle)
       );
     });
-  }, [rows, q, filterProvince, filterOrigin, filterStatus, filterVip, filterHospedaje, isOps]);
+  }, [rows, q, filterProvince, filterOrigin, filterStatus, filterVip, filterHospedaje, canOperate]);
 
   const stats = useMemo(() => {
     const byProvince = {};
@@ -126,16 +128,20 @@ export default function InscriptionPanel() {
     return {byProvince, byCobertura, vip, local, raifd, general, confirmados, total: rows.length};
   }, [rows]);
 
+  const vipUsed = Math.max(0, Number(settings?.vip_used ?? stats.vip) || 0);
+  const vipRemaining = Math.max(0, 100 - vipUsed);
+  const canAssignVip = Boolean(settings) && vipRemaining > 0;
+
   const lodgingCounts = useMemo(() => countLodgingRequestsIfReady(rows, {
-    identityAvailable: isOps,
+    identityAvailable: canOperate,
     loaded: !!data.value,
     hasError: !!data.error,
-  }), [rows, isOps, data.value, data.error]);
+  }), [rows, canOperate, data.value, data.error]);
 
   const provinces = useMemo(() => [...new Set(rows.map((r) => r.province).filter(Boolean))].sort(), [rows]);
 
   async function confirmOne(p, makeVip = false) {
-    if (!isOps || !data.value) return;
+    if (!canOperate || !data.value) return;
     setBusy(true);
     setStatus('');
     try {
@@ -148,7 +154,10 @@ export default function InscriptionPanel() {
       setStatus(`Confirmado: ${p.full_name}${makeVip ? ' (VIP)' : ''}`);
       data.refresh();
     } catch (e) {
-      setStatus(msg(e));
+      const errorMessage = String(e?.message ?? '');
+      setStatus(errorMessage.includes('VIP_QUOTA_EXHAUSTED')
+        ? 'Se agotaron las 100 plazas VIP. Puedes confirmar a esta persona sin VIP.'
+        : msg(e));
     } finally {
       setBusy(false);
     }
@@ -206,7 +215,7 @@ export default function InscriptionPanel() {
         {isAdmin && isOps
           ? 'Admin + operaciones'
           : isAdmin
-            ? 'Admin: datos, filtros y precios'
+            ? 'Admin: control completo de Inscripción'
             : 'Operaciones: confirmar puerta, VIP y altas'}
       </Heading>
 
@@ -216,12 +225,12 @@ export default function InscriptionPanel() {
             Listado / filtros
           </button>
         )}
-        {isOps && (
+        {canOperate && (
           <button type="button" className="btn btn-secondary" onClick={() => setTab('puerta')}>
             Confirmar puerta
           </button>
         )}
-        {isOps && (
+        {canOperate && (
           <button type="button" className="btn btn-secondary" onClick={() => setTab('alta')}>
             Inscribir personas
           </button>
@@ -246,9 +255,9 @@ export default function InscriptionPanel() {
         <Card>
           <p className="eyebrow">VIP</p>
           <h2>
-            {settings ? `${settings.vip_used}/${settings.vip_quota}` : stats.vip}
+            {settings ? `${vipUsed}/100` : `${stats.vip}/100`}
           </h2>
-          <p className="muted">Cupo usado</p>
+          <p className="muted">Asignaciones VIP (máximo fijo: 100)</p>
         </Card>
         <Card>
           <p className="eyebrow">Origen</p>
@@ -276,7 +285,7 @@ export default function InscriptionPanel() {
             {lodgingCounts.needsIdentityReview > 0 && (
               <p role="status">{lodgingCounts.needsIdentityReview} registro(s) sin C.I. válida se excluyeron del conteo para evitar duplicados y requieren revisión manual.</p>
             )}
-          </> : !isOps ? (
+          </> : !canOperate ? (
             <p role="status">Conteo no disponible para este perfil: la consulta omite C.I. deliberadamente y sin ella no se puede deduplicar. No se muestra cero ni se descarga C.I.; queda pendiente una agregación autorizada del backend que devuelva solo totales.</p>
           ) : data.error ? (
             <p role="status">No se pudo calcular el conteo de hospedaje; las cifras anteriores no se muestran.</p>
@@ -294,7 +303,7 @@ export default function InscriptionPanel() {
           <div className="stack">
             <label>
               Buscar
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={isOps ? 'Nombre, C.I., QR o número' : 'Nombre o número'} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={canOperate ? 'Nombre, C.I., QR o número' : 'Nombre o número'} />
             </label>
             <div className="row" style={{gap: 8, flexWrap: 'wrap'}}>
               <select value={filterProvince} onChange={(e) => setFilterProvince(e.target.value)}>
@@ -368,10 +377,12 @@ export default function InscriptionPanel() {
         </Card>
       )}
 
-      {tab === 'puerta' && isOps && (
+      {tab === 'puerta' && canOperate && (
         <Card>
           <h2>Confirmar preinscripción</h2>
-          <p className="muted">Busca por nombre, C.I. o token QR y acepta. Opcionalmente marca VIP (cupo 100).</p>
+          <p className="muted">Busca por nombre, C.I. o token QR y confirma. El máximo de 100 aplica solo a las asignaciones VIP; no limita el total ni las confirmaciones sin VIP.</p>
+          {settings && vipRemaining === 0 && <p role="status">Se agotaron las 100 plazas VIP. Puedes seguir confirmando personas sin asignarles VIP.</p>}
+          {!settings && <p role="status">La asignación VIP está deshabilitada hasta que exista configuración de inscripción. La confirmación sin VIP requiere su tarifa configurada.</p>}
           <label>
             Buscar
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, C.I. o QR" />
@@ -392,7 +403,7 @@ export default function InscriptionPanel() {
                     <button type="button" className="btn btn-primary" disabled={busy} onClick={() => confirmOne(p, false)}>
                       Confirmar
                     </button>
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => confirmOne(p, true)}>
+                    <button type="button" className="btn btn-secondary" disabled={busy || !canAssignVip} onClick={() => confirmOne(p, true)}>
                       Confirmar + VIP
                     </button>
                   </div>
@@ -404,11 +415,12 @@ export default function InscriptionPanel() {
         </Card>
       )}
 
-      {tab === 'alta' && isOps && (
-        <Card>
-          <h2>Altas múltiples temporalmente bloqueadas</h2>
-          <p>El esquema vigente exige un usuario autenticado por participante y limita una inscripción por evento y usuario. El alta del equipo no intentará guardar datos ni almacenarlos offline hasta que exista un modelo de backend autorizado para varias personas por cuenta.</p>
-        </Card>
+      {tab === 'alta' && canOperate && (
+        <div className="stack">
+          <p className="muted">Es el mismo formulario público, con exactamente los mismos campos y opciones. En público se registra a una sola persona y luego se muestra su pase.</p>
+          <p className="muted">Cada envío crea una persona y su propio QR. No hay límite global de personas; una C.I. repetida se rechaza sin devolver el pase anterior.</p>
+          <RegistrationForm mode="team" />
+        </div>
       )}
 
       {tab === 'precios' && isAdmin && (

@@ -32,7 +32,8 @@
 -- * Aprobar es una RPC separada invocada tras el toque explícito de Confirmar. Solo modifica
 --   status=active + confirmation_status=preinscrito. No recibe id, categoría o importe del cliente.
 -- * Precio y flags se vuelven a comprobar en servidor. Cero CUP es válido solo con su flag true.
---   VIP usa solo su propio flag/importe, reemplaza la categoría y consume una plaza bajo lock.
+--   VIP usa solo su propio flag/importe, reemplaza la categoría y consume una plaza bajo lock;
+--   el máximo es el literal fijo 100 por evento, nunca el valor mutable vip_quota.
 -- * Un retry con la misma decisión retorna el estado guardado sin UPDATE/cupo adicional; cambiar
 --   la decisión sobre una inscripción confirmada produce CONFLICT.
 --
@@ -310,9 +311,9 @@ BEGIN
        OR v_settings.price_vip < 0 THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'CONFIGURATION_MISSING';
     END IF;
+    -- El máximo de 100 es fijo. Las confirmaciones no VIP no pasan por este guard.
     IF v_settings.vip_used < 0
-       OR v_settings.vip_quota < 0
-       OR v_settings.vip_used >= v_settings.vip_quota THEN
+       OR v_settings.vip_used >= 100 THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'VIP_QUOTA_EXHAUSTED';
     END IF;
     v_category := 'vip';

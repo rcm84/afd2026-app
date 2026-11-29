@@ -14,7 +14,6 @@ import {Team,SyncStatus} from '../features/commissions/RealTeam';
 import {ScheduleEditor} from '../features/coordination/RealEditors';
 import {OnlineTeam} from '../features/team/access';
 import LodgingPanel from '../features/team/LodgingPanel';
-import {TeamCommissions} from '../features/team/TeamCommissions';
 import {TeamParticipants} from '../features/team/TeamParticipants';
 import BookSales from '../features/team/BookSales';
 import InscriptionPanel from '../features/team/InscriptionPanel';
@@ -39,10 +38,9 @@ export default function App(){const loc=useLocation();useEffect(()=>{window.scro
     <Route path="/equipo/inscripcion-qr" element={<RegistrationQrReviewPage/>}/>
     <Route path="/equipo/finanzas" element={<FinancePanel/>}/>
     <Route path="/equipo/raifd" element={<RaifdPanel/>}/>
-    <Route path="/equipo/directorio-comisiones" element={<TeamCommissions/>}/>
     <Route path="/equipo/participantes" element={<TeamParticipants/>}/>
     <Route element={<Coordinator/>}>
-     <Route path="/coordinacion" element={<Team coord/>}/><Route path="/coordinacion/participantes" element={<TeamParticipants/>}/><Route path="/coordinacion/agenda" element={<ScheduleEditor/>}/><Route path="/coordinacion/comisiones" element={<TeamCommissions/>}/>
+     <Route path="/coordinacion" element={<Team coord/>}/><Route path="/coordinacion/participantes" element={<TeamParticipants/>}/><Route path="/coordinacion/agenda" element={<ScheduleEditor/>}/>
     </Route>
    </Route>
   </Route>
