@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  createRegistrationQrActions,
+  canReviewRegistrationQr,
+  createRegistrationQrActions as createQrActions,
   isQrReviewEnabled,
   parseRegistrationQr,
   QR_REVIEW_MIGRATION_APPROVED,
@@ -15,6 +16,8 @@ const TOKEN_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const TOKEN_OTHER_EVENT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const EVENT_OTHER = '22222222-2222-4222-8222-222222222222';
 const QR_A = `AFD1:${EVENT}:${TOKEN_A}`;
+const createRegistrationQrActions = (client, eventId, options = {}) =>
+  createQrActions(client, eventId, {enabled: true, canReview: true, ...options});
 const ALLOWED_LOOKUP_FIELDS = [
   'result', 'registration_number', 'full_name', 'status', 'confirmation_status',
   'price_category', 'is_vip', 'expected_amount_cup', 'vip_amount_cup', 'currency',
@@ -249,6 +252,49 @@ test('MOCK únicamente: estos casos no prueban Postgres, RLS ni el backend remot
   assert.equal(isQrReviewEnabled('true'), false);
   assert.equal(isQrReviewEnabled('true', true), true);
   assert.equal(isQrReviewEnabled('false', true), false);
+});
+
+test('el flag apagado y la falta de alcance bloquean el helper sin llamar RPC', async () => {
+  const calls = [];
+  const client = {async rpc(name, args) { calls.push({name, args}); return {data: null, error: null}; }};
+  const disabled = createQrActions(client, EVENT, {enabled: false, canReview: true});
+  assert.deepEqual(await disabled.lookup(QR_A), {ok: false, error: 'FEATURE_DISABLED'});
+  assert.deepEqual(await disabled.confirm(false), {ok: false, error: 'FEATURE_DISABLED'});
+
+  const noScope = createQrActions(client, EVENT, {enabled: true, canReview: false});
+  assert.deepEqual(await noScope.lookup(QR_A), {ok: false, error: 'FORBIDDEN'});
+  assert.deepEqual(await noScope.confirm(false), {ok: false, error: 'FORBIDDEN'});
+  assert.deepEqual(calls, []);
+});
+
+test('la defensa frontend permite solo Inscription Admin/Ops o scope de coordinador verificado', () => {
+  assert.equal(canReviewRegistrationQr({inscriptionAdmin: true}), true);
+  assert.equal(canReviewRegistrationQr({inscriptionOps: true}), true);
+  assert.equal(canReviewRegistrationQr({financeAdmin: true}), false);
+  assert.equal(canReviewRegistrationQr({coordinator: true}, false), false);
+  assert.equal(canReviewRegistrationQr({coordinator: true}, true), true);
+  assert.equal(canReviewRegistrationQr(null, true), false);
+});
+
+test('los errores RPC se reducen a códigos seguros y excepciones no filtran detalle interno', async () => {
+  const forbidden = createRegistrationQrActions({
+    async rpc() { return {data: null, error: {message: 'FORBIDDEN private diagnostic'}}; },
+  }, EVENT);
+  assert.deepEqual(await forbidden.lookup(QR_A), {ok: false, error: 'FORBIDDEN'});
+
+  const unknown = createRegistrationQrActions({
+    async rpc() { throw new Error('sensitive backend stack detail'); },
+  }, EVENT);
+  assert.deepEqual(await unknown.lookup(QR_A), {ok: false, error: 'BACKEND_UNAVAILABLE'});
+
+  const approval = createRegistrationQrActions({
+    async rpc(name) {
+      if (name === 'lookup_registration_qr') return {data: {result: 'found'}, error: null};
+      return {data: null, error: {message: 'database diagnostic not for UI'}};
+    },
+  }, EVENT);
+  assert.equal((await approval.lookup(QR_A)).ok, true);
+  assert.deepEqual(await approval.confirm(false), {ok: false, error: 'BACKEND_UNAVAILABLE'});
 });
 
 test('parse valida formato exacto, UUID y evento antes de llamar RPC', () => {
@@ -607,5 +653,7 @@ test('la vista no puede activarse por build flag sin aprobar migration y no refe
   assert.match(page, /confirm_explicitly|confirmExplicitly/);
   assert.match(blockedPage, /isQrReviewEnabled/);
   assert.doesNotMatch(blockedPage, /useTeamAccess|sb\.from|createRegistrationQrActions|\.rpc\s*\(/);
+  assert.match(page, /enabled && canReview && eventId[\s\S]*createRegistrationQrActions/);
+  assert.match(page, /if \(!enabled \|\| !canReview \|\| !camera \|\| !eventId\)/);
   assert.doesNotMatch(page + helper, /\.rpc\s*\(\s*['"]confirm_participant['"]/);
 });

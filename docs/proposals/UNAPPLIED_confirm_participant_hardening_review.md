@@ -1,10 +1,10 @@
 # AFD2026 — Endurecimiento propuesto para `confirm_participant`
 
-**Estado: borrador local no aplicado.** El SQL revisable está en [`supabase/proposals/UNAPPLIED_confirm_participant_hardening.sql`](../../supabase/proposals/UNAPPLIED_confirm_participant_hardening.sql). No se ejecutó SQL, no se consultó Supabase y no se modificó RLS, producción ni el frontend. El archivo está bajo `supabase/proposals`, nunca bajo `supabase/migrations`.
+**Estado informado por el propietario, no verificado aquí:** el 2026-11-29 se informó que la versión reforzada de `confirm_participant` ya se aplicó en el proyecto existente `afd2026`. Esta tarea no consultó Supabase ni ejecutó SQL. El archivo [`supabase/proposals/UNAPPLIED_confirm_participant_hardening.sql`](../../supabase/proposals/UNAPPLIED_confirm_participant_hardening.sql) conserva el borrador local de referencia, bajo `supabase/proposals` y no en `supabase/migrations`; su contenido no demuestra qué versión está desplegada.
 
 ## Qué corrige
 
-La pantalla de Inscripción todavía usa la función legacy. El snapshot local del 2026-11-28 registra que el cuerpo actual autoriza solo con `afd_is_event_staff(p_event)`, crea una fila de `inscription_settings` si falta, no exige `status='active'` ni `confirmation_status='preinscrito'`, calcula sin los flags de configuración explícita y puede actualizar de nuevo una inscripción ya confirmada. Este borrador mantiene la misma firma y reemplaza ese comportamiento con comprobaciones de backend más estrictas.
+El snapshot local del 2026-11-28 registra que la versión anterior autorizaba solo con `afd_is_event_staff(p_event)`, podía crear una fila de `inscription_settings` y no aplicaba varias comprobaciones actuales. El propietario informó que una versión reforzada se aplicó, pero su definición desplegada no se verificó en esta tarea. Las reglas siguientes describen el borrador local de referencia, no una constatación independiente del servidor actual.
 
 La propuesta exige usuario autenticado no anónimo, membresía activa del mismo evento y scope de comisión exactamente `inscription_admin` o `inscription_ops`. Una operación nueva solo acepta una persona activa/preinscrita y verifica la tarifa en servidor. El flag correspondiente debe ser `true`; un importe de 0 CUP es válido cuando está configurado. Si se elige VIP, `price_vip` reemplaza la tarifa de categoría y una única plaza se consume dentro de la misma transacción.
 
@@ -28,8 +28,8 @@ No se modifica el flujo de puerta legacy ni se habilita la cámara QR. Tampoco s
 
 La base local de la propuesta es `supabase/snapshots/RECONSTRUCTED_afd2026_schema_2026-11-28.json`, que conserva la firma, texto de función, columnas, constraints y ACL observados históricamente. `supabase/snapshots/README.md` clasifica ese artefacto como inventario parcial/no aprobado y advierte que faltan las definiciones de siete event triggers. El propietario informó que los cuatro flags están aplicados como boolean `NOT NULL DEFAULT false`; el snapshot es anterior y no los contiene. No se afirma que el catálogo remoto actual coincida con todos esos artefactos.
 
-Antes de cualquier aplicación deben cotejarse de nuevo la función actual, su owner/ACL, las columnas y constraints, los cuatro flags, triggers y cambios de catálogo posteriores, y revisarse el SQL exacto. También debe resolverse si existe algún consumidor externo que dependa de `anon` o `service_role`. El borrador no prueba sintaxis ni efectos de `SECURITY DEFINER`, grants reales, RLS, rollback o concurrencia.
+El snapshot histórico no demuestra la función, owner/ACL, columnas, constraints, triggers ni grants del catálogo actual. El propietario informó que la versión reforzada está aplicada, pero esta tarea no verificó esa afirmación. El borrador no demuestra sintaxis/efectos desplegados de `SECURITY DEFINER`, grants reales, RLS, rollback o concurrencia.
 
 ## Pruebas locales
 
-`tests/confirm-participant-hardening.test.mjs` aporta comprobaciones estáticas del contrato y del llamador UI. Los tests existentes de QR aportan mocks para sus dos RPC y verifican que la ruta legacy no se usa allí. Estas pruebas no ejecutan PostgreSQL ni comprueban RLS/grants, triggers, transacciones o carreras reales. Deben complementarse con pruebas autorizadas en un entorno PostgreSQL aislado antes de aplicar.
+`tests/confirm-participant-hardening.test.mjs` aporta comprobaciones estáticas del contrato local y del llamador UI. Los tests QR usan mocks para sus dos RPC y verifican que esa ruta no llama a la función legacy. Estas pruebas no ejecutan PostgreSQL ni comprueban el despliegue reportado, RLS/grants, triggers, transacciones o carreras reales. La prueba controlada autorizada con una cuenta de Inscripción sigue pendiente.

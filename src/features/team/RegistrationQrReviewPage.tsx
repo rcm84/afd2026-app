@@ -5,7 +5,7 @@ import {Html5Qrcode, Html5QrcodeSupportedFormats} from 'html5-qrcode';
 import {Card, Heading} from '../../shared/ui';
 import {sb} from '../../lib/supabase/client';
 import {useTeamAccess} from './access';
-import {createRegistrationQrActions, isQrReviewEnabled, QR_REVIEW_MIGRATION_APPROVED} from './registrationQrReview.js';
+import {canReviewRegistrationQr, createRegistrationQrActions, isQrReviewEnabled, QR_REVIEW_MIGRATION_APPROVED} from './registrationQrReview.js';
 
 const errorText = {
   UNAUTHENTICATED: 'Inicia sesión con tu cuenta de equipo.',
@@ -19,6 +19,7 @@ const errorText = {
   ALREADY_CONFIRMED: 'Esta inscripción ya fue confirmada.',
   CONFLICT: 'La inscripción cambió. Vuelve a consultarla antes de intentar otra acción.',
   QR_NOT_LOOKED_UP: 'Primero consulta un QR válido.',
+  FEATURE_DISABLED: 'La revisión QR permanece desactivada.',
   INVALID_REQUEST: 'La solicitud no es válida.',
   BACKEND_UNAVAILABLE: 'La revisión QR no está disponible en el servidor.',
 };
@@ -33,7 +34,8 @@ const categoryLabel = {
 const money = (value) => new Intl.NumberFormat('es-CU', {maximumFractionDigits: 2}).format(Number(value) || 0);
 
 export default function RegistrationQrReviewPage() {
-  if (!isQrReviewEnabled(import.meta.env.VITE_AFD2026_REGISTRATION_QR_REVIEW)) {
+  const enabled = isQrReviewEnabled(import.meta.env.VITE_AFD2026_REGISTRATION_QR_REVIEW, QR_REVIEW_MIGRATION_APPROVED);
+  if (!enabled) {
     return <RegistrationQrReviewDisabledPage/>;
   }
   return <RegistrationQrReviewEnabledPage/>;
@@ -45,7 +47,8 @@ function RegistrationQrReviewDisabledPage() {
       <Heading title="Revisión QR de Inscripción">Comisión Inscripción</Heading>
       <Card>
         <h2>Función desactivada</h2>
-        <p>La pantalla QR no consulta ni confirma registros todavía. Los cuatro flags de configuración de precios ya están aplicados; las filas históricas continúan sin configurar (`false`). La activación requiere revisar el catálogo, aprobar/aplicar las RPC nuevas y autorizar la activación. El servidor deberá exigir el flag de la tarifa elegida: 0 CUP solo será válido cuando esté marcada como configurada; si faltan esa configuración o el precio, bloqueará sin crear defaults.</p>
+        <p>La integración está preparada detrás de una compuerta apagada. Mientras siga así, esta pantalla no consulta las RPC ni solicita acceso a la cámara. Falta una prueba controlada con una cuenta autorizada de Inscripción y la autorización explícita para activarla; la confirmación seguirá siendo una acción separada del escaneo.</p>
+        <p>El servidor debe exigir el flag de la tarifa elegida: 0 CUP solo es válido si está configurado explícitamente; si falta la configuración o el importe, debe bloquear sin crear valores por defecto.</p>
         <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
         <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
       </Card>
@@ -69,8 +72,7 @@ function RegistrationQrReviewEnabledPage() {
   const eventId = access.value?.eventId;
   const userId = access.value?.userId;
   const coordinator = !!access.value?.coordinator;
-  const isAdminOrOps = !!(access.value?.inscriptionAdmin || access.value?.inscriptionOps);
-  const enabled = QR_REVIEW_MIGRATION_APPROVED;
+  const enabled = isQrReviewEnabled(import.meta.env.VITE_AFD2026_REGISTRATION_QR_REVIEW, QR_REVIEW_MIGRATION_APPROVED);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,16 +119,18 @@ function RegistrationQrReviewEnabledPage() {
     return () => { cancelled = true; };
   }, [eventId, userId, coordinator]);
 
-  const canReview = coordinator ? coordinatorScope : isAdminOrOps;
+  const canReview = canReviewRegistrationQr(access.value, coordinatorScope);
 
   useEffect(() => {
     actions.current?.clear();
-    actions.current = eventId ? createRegistrationQrActions(sb, eventId) : null;
+    actions.current = enabled && canReview && eventId
+      ? createRegistrationQrActions(sb, eventId, {enabled, canReview})
+      : null;
     return () => {
       actions.current?.clear();
       actions.current = null;
     };
-  }, [eventId]);
+  }, [eventId, enabled, canReview]);
 
   function clearReview() {
     actions.current?.clear();
@@ -208,7 +212,7 @@ function RegistrationQrReviewEnabledPage() {
   }, [enabled, canReview, camera, eventId]);
 
   async function confirmExplicitly() {
-    if (!enabled || !actions.current || !participant || busyRef.current) return;
+    if (!enabled || !canReview || !actions.current || !participant || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setNotice('');
@@ -256,7 +260,8 @@ function RegistrationQrReviewEnabledPage() {
         <Heading title="Revisión QR de Inscripción">Comisión Inscripción</Heading>
         <Card>
           <h2>Función desactivada</h2>
-          <p>La pantalla QR no consulta ni confirma registros todavía. Los flags de precios existen, pero falta revisar y aprobar las RPC nuevas, aplicarlas y autorizar la activación. El servidor exigirá settings y el flag de la tarifa elegida (un precio configurado de 0 CUP es válido); bloqueará si faltan y nunca creará defaults.</p>
+          <p>La integración está preparada detrás de una compuerta apagada. Mientras siga así, esta pantalla no consulta las RPC ni solicita acceso a la cámara. Falta una prueba controlada con una cuenta autorizada de Inscripción y la autorización explícita para activarla; la confirmación seguirá siendo una acción separada del escaneo.</p>
+          <p>El servidor debe exigir el flag de la tarifa elegida: 0 CUP solo es válido si está configurado explícitamente; si falta la configuración o el importe, debe bloquear sin crear valores por defecto.</p>
           <p>Escanear un pase copiable nunca debe confirmar automáticamente. Esta vista permanece bloqueada; no llama a <code>confirm_participant</code>.</p>
           <Link className="btn btn-secondary" to="/equipo/inscripcion-comision">Volver a Inscripción</Link>
         </Card>

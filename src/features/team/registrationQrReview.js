@@ -41,6 +41,12 @@ export function isQrReviewEnabled(buildFlag, migrationApproved = QR_REVIEW_MIGRA
   return migrationApproved === true && buildFlag === 'true';
 }
 
+export function canReviewRegistrationQr(access, verifiedCoordinatorScope = false) {
+  if (!access || typeof access !== 'object') return false;
+  if (access.coordinator === true) return verifiedCoordinatorScope === true;
+  return access.inscriptionAdmin === true || access.inscriptionOps === true;
+}
+
 export function parseRegistrationQr(payload, expectedEventId) {
   if (typeof payload !== 'string' || typeof expectedEventId !== 'string') {
     return {ok: false, error: 'INVALID_QR'};
@@ -88,12 +94,14 @@ function unwrapRpcResponse(data, fields, acceptedResults) {
  * `lookup` only invokes lookup_registration_qr; mutation is a separate call
  * that must be triggered by an explicit user action.
  */
-export function createRegistrationQrActions(client, eventId) {
+export function createRegistrationQrActions(client, eventId, {enabled = false, canReview = false} = {}) {
   let pendingToken = null;
 
   return {
     async lookup(payload) {
       pendingToken = null;
+      if (canReview !== true) return {ok: false, error: 'FORBIDDEN'};
+      if (enabled !== true) return {ok: false, error: 'FEATURE_DISABLED'};
       const parsed = parseRegistrationQr(payload, eventId);
       if (!parsed.ok) return parsed;
 
@@ -114,6 +122,8 @@ export function createRegistrationQrActions(client, eventId) {
     },
 
     async confirm(makeVip) {
+      if (canReview !== true) return {ok: false, error: 'FORBIDDEN'};
+      if (enabled !== true) return {ok: false, error: 'FEATURE_DISABLED'};
       if (typeof makeVip !== 'boolean') return {ok: false, error: 'INVALID_REQUEST'};
       if (!pendingToken) return {ok: false, error: 'QR_NOT_LOOKED_UP'};
 

@@ -1,8 +1,8 @@
 # Contrato backend mínimo: búsqueda QR y confirmación de inscripción
 
-**Estado: propuesta local para revisión. No implementada.** Este documento no contiene SQL ni una migración y no cambia el código, RLS, datos ni producción. `docs/PRUEBAS.md` queda fuera del alcance.
+**Vigencia: diseño conceptual histórico; no es el contrato actual de la interfaz.** La operación y los campos descritos abajo —`lookup_participant_by_qr(p_event, p_qr)` con `participant_id`, y confirmación mediante `confirm_participant`— no coinciden con el cliente local actual, que usa `lookup_registration_qr(p_event, p_qr_token)` y `approve_registration_qr(p_event, p_qr_token, p_make_vip)` con una lista mínima distinta. El propietario informó que las dos RPC QR y la versión reforzada de `confirm_participant` se aplicaron a `afd2026`; esta tarea no consultó Supabase ni verificó esas firmas o respuestas. Para el contrato de referencia vigente del cliente, véanse [`docs/proposals/UNAPPLIED_registration_qr_review_contract.md`](proposals/UNAPPLIED_registration_qr_review_contract.md) y [`docs/proposals/UNAPPLIED_registration_qr_implementation_status.md`](proposals/UNAPPLIED_registration_qr_implementation_status.md). Este archivo queda como antecedente conceptual, no como API desplegada.
 
-## Propuesta en breve
+## Diseño conceptual original (histórico)
 
 Separar la consulta exacta de un QR de las operaciones offline de entrada:
 
