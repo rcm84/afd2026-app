@@ -114,6 +114,7 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          door_open: boolean
           event_id: string
           id: string
           label: string
@@ -122,6 +123,7 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          door_open?: boolean
           event_id: string
           id?: string
           label: string
@@ -130,6 +132,7 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          door_open?: boolean
           event_id?: string
           id?: string
           label?: string
@@ -1097,6 +1100,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      ensure_checkin_device: { Args: { p_event: string }; Returns: string }
+      set_checkin_device_open: {
+        Args: { p_device: string; p_event: string; p_open: boolean }
+        Returns: boolean
+      }
       get_checkin_manifest: { Args: { p_event: string }; Returns: Json }
       get_commission_roster: {
         Args: { p_commission: string; p_event: string }
