@@ -2,7 +2,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {QRCodeCanvas} from 'qrcode.react';
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {event, msg, sb} from '../../lib/supabase/client';
 import {owner} from '../../lib/db/offline';
 import {useData} from '../../lib/supabase/data';
@@ -244,6 +244,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
       <Heading title={mode === 'team' ? 'Inscribir una persona' : 'Preinscripción'}>
         Todos los que se inscriben son participantes. El VIP se gestiona solo en la comisión de inscripción.
       </Heading>
+      <BrandActivity active={cfg.loading||(!geo.length&&!geoError)} label={cfg.loading?'Cargando datos de inscripción…':'Cargando localidades…'}/>
       {cfg.error && <p role="alert">{cfg.error}</p>}
       {geoError && <p role="alert">{geoError}</p>}
       {cfg.value && !cfg.value.ev.registration_open && <p>La inscripción está cerrada.</p>}
@@ -430,6 +431,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
             <button className="btn btn-primary btn-large" disabled={busy || !geo.length}>
               {busy ? 'Guardando…' : mode === 'team' ? 'Registrar y generar pase' : 'Preinscribirme'}
             </button>
+            <BrandActivity active={busy} label="Guardando inscripción…"/>
             {status && <p role="alert">{status}</p>}
           </form>
         </Card>

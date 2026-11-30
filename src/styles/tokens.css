@@ -27,7 +27,11 @@
 @layer components {
  .page{max-width:1120px;margin:auto;padding:32px 20px 64px}.page-narrow{max-width:760px}.stack{display:grid;gap:20px}
  .grid-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px}
- .card{min-width:0;background:var(--blanco-tarjeta);padding:24px;border:1px solid var(--borde-suave);border-radius:20px;box-shadow:0 8px 28px rgb(35 35 35 / 5%)}.card-gold{border:2px solid var(--oro)}
+ .card{min-width:0;background:var(--blanco-tarjeta);padding:24px;border:1px solid var(--borde-suave);border-radius:20px;box-shadow:0 8px 28px rgb(35 35 35 / 5%);transition:transform 180ms cubic-bezier(.2,.7,.3,1),box-shadow 180ms ease}.card-gold{border:2px solid var(--oro)}
+ /* UI Moments “Magnet Grid”: solo la respuesta sutil al puntero, adaptada como elevación de 3px; no se reutiliza el demo. https://guanmo-ai.github.io/ui-moments/ */
+ @media (hover:hover) and (pointer:fine){.card:has(a[href]:hover,button:not(:disabled):hover){transform:translateY(-3px);box-shadow:0 14px 32px rgb(35 35 35 / 10%)}}
+ .card:has(a[href]:focus-visible,button:not(:disabled):focus-visible,input:not(:disabled):focus-visible,select:not(:disabled):focus-visible,textarea:not(:disabled):focus-visible){transform:translateY(-2px);box-shadow:0 14px 32px rgb(35 35 35 / 10%)}
+ .card:has(a[href]:active,button:not(:disabled):active){transform:scale(.995)}
  .muted{color:var(--texto-ayuda)}.eyebrow{color:var(--primario-texto);font-weight:750;margin-bottom:8px}.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.between{justify-content:space-between}
  .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 20px;border:2px solid transparent;border-radius:12px;font-weight:750;line-height:1.4;text-decoration:none;text-align:center}
  .btn-primary{background:var(--primario);color:white}.btn-primary:hover{background:var(--primario-hover)}.btn-secondary{border-color:var(--oro);background:transparent;color:var(--texto)}.btn-secondary:hover{background:var(--superficie-suave)}
@@ -56,3 +60,19 @@
  @media(max-width:640px){.page{padding:24px 16px 48px}.card{padding:20px}.hero,.field-grid{grid-template-columns:1fr}.header-inner{padding:16px;align-items:flex-start}.header-optional{display:none}.session{grid-template-columns:1fr;gap:10px}.task{grid-template-columns:1fr}.info-list div{grid-template-columns:1fr;gap:0}.hero-title{font-size:4rem}}
  @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 }
+
+.brand-activity{display:inline-flex;align-items:center;gap:10px;min-height:40px;color:var(--texto);font-weight:700;animation:maifd-activity-enter 150ms ease-out both}.brand-activity .brand-mark{width:32px;height:32px;animation:maifd-activity-spin 1.2s linear infinite}@keyframes maifd-activity-spin{to{transform:rotate(360deg)}}@keyframes maifd-activity-enter{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:translateY(0)}}
+
+@media(prefers-reduced-motion:reduce){.card:has(a[href]:hover,button:hover),.card:has(a[href]:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible),.card:has(a[href]:active,button:active){transform:none!important}}
+
+
+/* UI Moments “Accordion”: revelado vertical breve y discreto, aplicado al disclosure real del check-in. */
+.checkin-disclosure{min-width:0}
+.door .checkin-disclosure-trigger{display:flex;width:100%;min-height:52px;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;border:1px solid var(--oro);border-radius:12px;background:#161616;color:white;font-weight:700;line-height:1.4;text-align:left}
+.checkin-disclosure-chevron{width:10px;height:10px;flex:0 0 10px;border-right:2px solid var(--oro);border-bottom:2px solid var(--oro);transform:rotate(45deg);transition:transform 160ms ease}
+.checkin-disclosure-trigger[aria-expanded=true] .checkin-disclosure-chevron{transform:rotate(225deg)}
+.checkin-disclosure-panel{display:grid;grid-template-rows:0fr;opacity:0;transform:translateY(-3px);transition:grid-template-rows 190ms cubic-bezier(.2,.7,.3,1),opacity 140ms ease,transform 190ms cubic-bezier(.2,.7,.3,1)}
+.checkin-disclosure-panel.is-open{grid-template-rows:1fr;opacity:1;transform:translateY(0)}
+.checkin-disclosure-content{min-height:0;overflow:hidden;padding:0 14px;border:1px solid #4a463f;border-radius:12px}
+.checkin-disclosure-content ul{margin:12px 0;padding-left:24px}
+@media(prefers-reduced-motion:reduce){.checkin-disclosure-panel{transform:none!important}}

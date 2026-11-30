@@ -1,4 +1,5 @@
 import {Link,Outlet,useLocation} from 'react-router-dom';
+import {BrandActivity} from '../../shared/ui';
 import {staffUser} from '../../lib/sync/checkin';
 import {event,sb} from '../../lib/supabase/client';
 import {useAuthId,useData} from '../../lib/supabase/data';
@@ -41,7 +42,7 @@ export async function teamAccess(){
  };
 }
 export function useTeamAccess(){const id=useAuthId();return useData(id?`team-panels:${id}`:null,teamAccess,{cache:false});}
-export function OnlineTeam(){const id=useAuthId();const {value,error}=useTeamAccess();const path=useLocation().pathname;return id&&value?.userId===id&&!error?<Outlet/>:<main className="page"><p role="status">{error||(!id?'Inicia sesión con tu cuenta de equipo.':'Verificando acceso del equipo…')}</p><Link className="btn btn-secondary" to="/equipo/ingresar" state={{from:path}}>Acceso de equipo</Link></main>;}
+export function OnlineTeam(){const id=useAuthId();const {value,error,loading}=useTeamAccess();const path=useLocation().pathname;return id&&value?.userId===id&&!error?<Outlet/>:<main className="page"><p role="status">{error||(!id?'Inicia sesión con tu cuenta de equipo.':'Verificando acceso del equipo…')}</p><BrandActivity active={loading} label="Verificando permisos del equipo…"/><Link className="btn btn-secondary" to="/equipo/ingresar" state={{from:path}}>Acceso de equipo</Link></main>;}
 export function PanelLinks(){
  const {value:a,error}=useTeamAccess();
  if(!a||error)return null;

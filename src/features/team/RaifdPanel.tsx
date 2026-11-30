@@ -1,5 +1,5 @@
 // @ts-nocheck
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
@@ -79,8 +79,9 @@ export default function RaifdPanel() {
       <Heading title="Comisión RAIFD">
         Reporte obtenido y cotejado en el servidor. Solo una membresía activa de la comisión RAIFD puede consultar los nombres.
       </Heading>
+      <BrandActivity active={data.loading} label={report?'Actualizando reporte RAIFD…':'Cargando reporte RAIFD…'}/>
       {data.error && <Card><p role="alert">No se pudo cargar el reporte del servidor: {msg(data.error)}. No se muestra información guardada anteriormente.</p></Card>}
-      {!data.error && !report && <Card><p role="status">Cargando reporte RAIFD…</p></Card>}
+      {!data.error && !report && <Card><p role="status">Preparando el reporte…</p></Card>}
       {!data.error && report && (
         <>
           <Card>
