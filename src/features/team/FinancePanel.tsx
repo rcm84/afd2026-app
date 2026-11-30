@@ -1,6 +1,6 @@
 // @ts-nocheck
 import {useMemo, useState} from 'react';
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {event, msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
@@ -97,6 +97,7 @@ export default function FinancePanel() {
       <Heading title="Comisión finanzas">
         Importes esperados de inscripción confirmada, ventas de libros e importes registrados de impartidores, en conceptos separados.
       </Heading>
+      <BrandActivity active={busy||data.loading} label={busy?'Guardando impartidor…':data.value?'Actualizando finanzas…':'Cargando finanzas…'}/>
 
       <div className="grid-cards mb-4">
         <Card>

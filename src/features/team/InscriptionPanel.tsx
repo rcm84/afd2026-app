@@ -1,6 +1,6 @@
 // @ts-nocheck
 import {useEffect, useMemo, useState} from 'react';
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {Link} from 'react-router-dom';
@@ -37,6 +37,7 @@ export default function InscriptionPanel() {
   const [filterHospedaje, setFilterHospedaje] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
   const [prices, setPrices] = useState({local: '', general: '', vip: '', raifd: ''});
   const [priceConfiguredOverrides, setPriceConfiguredOverrides] = useState({});
 
@@ -143,6 +144,7 @@ export default function InscriptionPanel() {
   async function confirmOne(p, makeVip = false) {
     if (!canOperate || !data.value) return;
     setBusy(true);
+    setBusyLabel('Confirmando inscripción…');
     setStatus('');
     try {
       const {error} = await sb.rpc('confirm_participant', {
@@ -160,6 +162,7 @@ export default function InscriptionPanel() {
         : msg(e));
     } finally {
       setBusy(false);
+      setBusyLabel('');
     }
   }
 
@@ -171,6 +174,7 @@ export default function InscriptionPanel() {
       return;
     }
     setBusy(true);
+    setBusyLabel('Guardando precios…');
     setStatus('');
     try {
       const payload = buildPriceSettingsPayload({
@@ -188,6 +192,7 @@ export default function InscriptionPanel() {
       setStatus(msg(err));
     } finally {
       setBusy(false);
+      setBusyLabel('');
     }
   }
 
@@ -218,6 +223,7 @@ export default function InscriptionPanel() {
             ? 'Admin: control completo de Inscripción'
             : 'Operaciones: confirmar puerta, VIP y altas'}
       </Heading>
+      <BrandActivity active={busy||data.loading} label={busy?busyLabel:(data.value?'Actualizando inscripción…':'Cargando inscripción…')}/>
 
       <div className="row mb-4" style={{gap: 8, flexWrap: 'wrap'}}>
         {(isAdmin || isOps) && (
