@@ -1100,6 +1100,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_manage_checkin_door: { Args: { p_event: string }; Returns: boolean }
       ensure_checkin_device: { Args: { p_event: string }; Returns: string }
       set_checkin_device_open: {
         Args: { p_device: string; p_event: string; p_open: boolean }

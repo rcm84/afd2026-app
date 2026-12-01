@@ -11,6 +11,13 @@ export async function ensureCheckinDevice() {
   return data;
 }
 
+export async function canManageCheckinDoor() {
+  const ev = await event();
+  const {data, error} = await sb.rpc('can_manage_checkin_door', {p_event: ev.id});
+  if (error) throw error;
+  return data === true;
+}
+
 export async function setCheckinDeviceOpen(device: string, open: boolean) {
   const [ev, user] = await Promise.all([event(), staffUser()]);
   const {data, error} = await sb.rpc('set_checkin_device_open', {
