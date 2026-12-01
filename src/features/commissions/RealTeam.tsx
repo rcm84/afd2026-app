@@ -6,29 +6,15 @@ import {useData} from '../../lib/supabase/data';
 import {staffUser} from '../../lib/sync/checkin';
 import {Fresh, stamp} from '../public/DirectoryPages';
 import {SessionControls} from '../auth/LoginPage';
-import {useTeamAccess} from '../team/access';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {commissionsForTeamDirectory, isVisibleCommissionScope} from '../team/visibleCommissions';
 
 export function Team({coord = false}: {coord?: boolean}) {
-  const access = useTeamAccess();
-  const booksOnly = !!access.value?.booksOnly;
-  const booksAdmin = !!access.value?.booksAdmin;
-  const booksSell = !!access.value?.booksSell;
-  return <main className="page"><Heading title={coord ? 'Coordinación' : 'Equipo AFD'}/><div className="grid-cards"><Card><div className="stack">{coord ? <>
+  return <main className="page"><Heading title={coord ? 'Coordinación' : 'Equipo AFD'}/><div className="grid-cards">{coord && <Card><div className="stack">
     <Action to="/coordinacion/agenda" tone="staff">Editar agenda</Action>
     <Action to="/coordinacion/participantes" tone="staff">Participantes</Action>
     <Action to="/equipo/venta-libros" tone="secondary">Venta de libros</Action>
-  </> : booksOnly ? <>
-    <Action to="/equipo/venta-libros" tone="staff">{booksAdmin && !booksSell ? 'Admin inventario libros' : booksSell && !booksAdmin ? 'Punto de venta libros' : 'Venta de libros'}</Action>
-    <Action to="/equipo/sincronizacion" tone="gold">Ver sincronización</Action>
-  </> : <>
-    <Action to="/equipo/puerta" tone="staff">Abrir puerta</Action>
-    <Action to="/equipo/sincronizacion" tone="gold">Ver sincronización</Action>
-    <Action to="/equipo/participantes" tone="secondary">Participantes</Action>
-    <Action to="/equipo/hospedaje" tone="secondary">Hospedaje</Action>
-    {(booksAdmin || booksSell) && <Action to="/equipo/venta-libros" tone="secondary">Venta de libros</Action>}
-  </>}</div></Card><SessionControls/></div></main>;
+  </div></Card>}<SessionControls/></div></main>;
 }
 
 export function Commissions() {
