@@ -20,11 +20,13 @@ import InscriptionPanel from '../features/team/InscriptionPanel';
 import RegistrationQrReviewPage from '../features/team/RegistrationQrReviewPage';
 import FinancePanel from '../features/team/FinancePanel';
 import RaifdPanel from '../features/team/RaifdPanel';
+import MotionPreview from '../features/dev/MotionPreview';
+import {BrandActivity} from '../shared/ui';
 function LocalTeam(){return owner()?<Outlet/>:<Navigate to="/equipo/ingresar" replace/>;}
-function Coordinator(){const d=useData(owner()?`coordinator:${owner()}`:null,async()=>{const [ev,u]=await Promise.all([event(),staffUser()]);const {data,error}=await sb.from('event_memberships').select('role,active').eq('event_id',ev.id).eq('user_id',u.id).maybeSingle();if(error)throw error;return data?.role==='coordinator'&&data.active;},{cache:false});return d.value===true&&!d.error?<Outlet/>:<main className="page"><p role="status">{d.error||(d.value===false?'Solo coordinación.':'Verificando acceso…')}</p><Link className="btn btn-secondary" to="/equipo">Volver al equipo</Link></main>;}
+function Coordinator(){const d=useData(owner()?`coordinator:${owner()}`:null,async()=>{const [ev,u]=await Promise.all([event(),staffUser()]);const {data,error}=await sb.from('event_memberships').select('role,active').eq('event_id',ev.id).eq('user_id',u.id).maybeSingle();if(error)throw error;return data?.role==='coordinator'&&data.active;},{cache:false});return d.value===true&&!d.error?<Outlet/>:<main className="page"><p role="status">{d.error||(d.value===false?'Solo coordinación.':'Verificando acceso…')}</p><BrandActivity active={d.loading} label="Verificando permisos de coordinación…"/><Link className="btn btn-secondary" to="/equipo">Volver al equipo</Link></main>;}
 export default function App(){const loc=useLocation();useEffect(()=>{window.scrollTo(0,0);},[loc.pathname]);return <Routes>
  <Route element={<PublicLayout/>}>
-  <Route index element={<Home/>}/><Route path="/inscripcion" element={<RegistrationPage/>}/><Route path="/mi-pase" element={<PassPage/>}/><Route path="/sin-conexion" element={<Offline/>}/><Route path="*" element={<Navigate to="/" replace/>}/>
+  <Route index element={<Home/>}/><Route path="/inscripcion" element={<RegistrationPage/>}/><Route path="/mi-pase" element={<PassPage/>}/><Route path="/sin-conexion" element={<Offline/>}/>{import.meta.env.DEV&&<Route path="/__preview/motion" element={<MotionPreview/>}/>}<Route path="*" element={<Navigate to="/" replace/>}/>
  </Route>
  <Route element={<StaffLayout/>}><Route path="/equipo/ingresar" element={owner()?<Navigate to="/equipo" replace/>:<LoginPage/>}/></Route>
  <Route element={<LocalTeam/>}>

@@ -1,4 +1,4 @@
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
@@ -73,7 +73,7 @@ export default function LodgingPanel() {
         Preferencias registradas en Inscripción. Esta vista es de solo lectura: no se agregan ni gestionan alojamientos o asignaciones.
       </Heading>
       {data.error && <p role="alert">No se pudo cargar la información de Inscripción; no se muestran datos anteriores.</p>}
-      {!data.error && !data.value && <p role="status">Cargando inscripciones…</p>}
+      {!data.error && !data.value && <BrandActivity active={data.loading} label="Cargando inscripciones…"/>}
       {!data.error && data.value && (
         <>
           <p className="muted">

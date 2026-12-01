@@ -6,6 +6,7 @@ import {db,owner,scopeKey,type Op,type Scope} from '../../lib/db/offline';
 import {deferPendingForClosedDevice,devices,download,qrToken,record,reopenReview,sync,type LocalResult} from '../../lib/sync/checkin';
 import {canManageCheckinDoor,ensureCheckinDevice,setCheckinDeviceOpen} from '../../lib/sync/checkinDevice';
 import {useTeamAccess} from '../team/access';
+import {BrandActivity} from '../../shared/ui';
 import {msg} from '../../lib/supabase/client';
 
 const labels={pending:'Pendiente de sincronizar',accepted:'Entrada correcta',duplicate:'Entrada duplicada',unknown:'Código desconocido',cancelled:'Pase cancelado',review:'Revisión requerida'};
@@ -25,12 +26,16 @@ export default function CheckinPage(){
  const [camera,setCamera]=useState(false);
  const [result,setResult]=useState<LocalResult>();
  const [online,setOnline]=useState(navigator.onLine);
+ const [opsOpen,setOpsOpen]=useState(false);
+ const opsPanel=useRef<HTMLDivElement>(null);
  const access=useTeamAccess();
  const canUseCheckin=!!(access.value?.inscriptionAdmin||access.value?.inscriptionOps);
  const [coordinatorDoorPermission,setCoordinatorDoorPermission]=useState(false);
  const canManageDoor=canUseCheckin||(access.value?.coordinator===true&&coordinatorDoorPermission);
  const manifest=useLiveQuery(()=>key?db.manifests.get(key):undefined,[key]);
  const scope=canUseCheckin&&manifest?.owner===owner()?manifest:undefined;
+ useEffect(()=>setOpsOpen(false),[scope?.key]);
+ useEffect(()=>{if(opsPanel.current)opsPanel.current.inert=!opsOpen;},[opsOpen]);
  const ops=useLiveQuery(()=>scope?db.ops.where('scope').equals(scope.key).toArray():[],[scope?.key],[]);
  const activeOwner=owner();
  const deviceOps=useLiveQuery<Op[],Op[]>(()=>device&&activeOwner?db.ops.filter(o=>o.owner===activeOwner&&o.device===device).toArray():Promise.resolve([] as Op[]),[device,activeOwner],[] as Op[]);
@@ -169,7 +174,7 @@ export default function CheckinPage(){
     {canUseCheckin&&<button className="btn btn-gold" disabled={!scope||!online||busy||checkinLocked} onClick={()=>scope&&void action('Sincronizando entradas…',()=>syncTracked(scope,true))}>Sincronizar</button>}
     {canUseCheckin&&scope&&review.length>0&&<button className="btn btn-gold" disabled={!online||busy||checkinLocked} onClick={()=>void action('Reintentando operaciones…',()=>reopenReview(scope))}>Reintentar en revisión</button>}
    </div>
-   {(busy||syncing)&&<p role="status">{busy?busyLabel:'Sincronizando entradas…'}</p>}
+   <BrandActivity active={busy||syncing} label={busy?busyLabel:'Sincronizando entradas…'}/>
    {canManageDoor&&selectedDevice&&<p role="status">Tu dispositivo está {selectedDevice.door_open?'abierto':'cerrado'}.</p>}
    {canUseCheckin&&closedPending>0&&<p role="status">{closedPending} operación(es) siguen pendientes y guardadas en este teléfono. Abre tu dispositivo y pulsa Sincronizar para enviarlas.</p>}
    {doorNotice&&<p role="status">{doorNotice}</p>}
@@ -185,7 +190,12 @@ export default function CheckinPage(){
     <label>Buscar por folio o nombre<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {hits.map(p=><div key={p.id} className="row"><span>{p.name} · folio {p.registration_number}</span><button className="btn btn-secondary" disabled={checkinLocked} onClick={()=>void handle(p.token,scope)}>Registrar llegada</button></div>)}
     {query.trim()&&!hits.length&&<p>No hay coincidencias en el padrón descargado.</p>}
-    <details><summary>Pendientes, confirmaciones e incidencias de este teléfono</summary><ul>{ops.map(o=><li key={o.id}>{scope.participants.find(p=>p.id===o.person)?.registration_number??o.person} · {labels[o.state==='review'?'review':o.outcome??'pending']}{o.error?` · ${o.error}`:''}</li>)}</ul></details>
+    <section className="checkin-disclosure">
+     <button type="button" className="checkin-disclosure-trigger" aria-expanded={opsOpen} aria-controls="checkin-ops-panel" onClick={()=>setOpsOpen(open=>!open)}>Pendientes, confirmaciones e incidencias de este teléfono<span className="checkin-disclosure-chevron" aria-hidden="true"/></button>
+     <div id="checkin-ops-panel" className={`checkin-disclosure-panel${opsOpen?' is-open':''}`} aria-hidden={!opsOpen} ref={opsPanel}>
+      <div className="checkin-disclosure-content"><ul>{ops.map(o=><li key={o.id}>{scope.participants.find(p=>p.id===o.person)?.registration_number??o.person} · {labels[o.state==='review'?'review':o.outcome??'pending']}{o.error?` · ${o.error}`:''}</li>)}</ul></div>
+     </div>
+    </section>
    </>}
   </main>
  </div>;

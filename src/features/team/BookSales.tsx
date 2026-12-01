@@ -1,6 +1,6 @@
 // @ts-nocheck
 import {useMemo, useState} from 'react';
-import {Card, Heading} from '../../shared/ui';
+import {BrandActivity, Card, Heading} from '../../shared/ui';
 import {event, msg, sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
@@ -225,6 +225,7 @@ export default function BookSales() {
             ? 'Solo administración de inventario.'
             : 'Punto de venta: descontar stock y recaudar.'}
       </Heading>
+      <BrandActivity active={busy||data.loading} label={busy?'Guardando venta o inventario…':data.value?'Actualizando datos de libros…':'Cargando datos de libros…'}/>
 
       <div className="row mb-4" style={{gap: 8, flexWrap: 'wrap'}}>
         {canSell && (

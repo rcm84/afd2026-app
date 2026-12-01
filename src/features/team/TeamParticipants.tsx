@@ -3,6 +3,7 @@ import {Card,Heading} from '../../shared/ui';
 import {sb} from '../../lib/supabase/client';
 import {useData} from '../../lib/supabase/data';
 import {useTeamAccess} from './access';
+import {BrandActivity} from '../../shared/ui';
 
 const codes=['miembro','lider','pastor','evangelista','profeta','apostol'];
 type Row={id:string;name:string;folio:number;code:string};
@@ -54,6 +55,7 @@ export function TeamParticipants(){
   <Heading title="Participantes">Folio, nombre y rol ministerial.</Heading>
   {a&&!allowed&&<p>No tienes acceso al padrón de Inscripciones.</p>}
   {d.error&&<p role="alert">{d.error}</p>}
+  <BrandActivity active={d.loading} label={d.value?'Actualizando participantes…':'Cargando participantes…'}/>
   {allowed&&<>
    <div className="row">
     <button className="btn btn-secondary" onClick={d.refresh}>Actualizar</button>
