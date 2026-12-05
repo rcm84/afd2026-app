@@ -47,7 +47,7 @@ export function PanelLinks(){
  const {value:a,error}=useTeamAccess();
  if(!a||error)return null;
  const links=[];
- if(a.coordinator||a.commissions.some(c=>c.scope==='lodging')) links.push(['/equipo/hospedaje','Hospedaje']);
+ if(a.coordinator||a.financeAdmin||a.commissions.some(c=>c.scope==='lodging')) links.push(['/equipo/hospedaje','Hospedaje']);
  if(a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/participantes','Participantes']);
  if(a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/inscripcion-comision','Inscripción']);
  if(a.booksAdmin||a.booksSell) links.push(['/equipo/venta-libros','Venta de libros']);

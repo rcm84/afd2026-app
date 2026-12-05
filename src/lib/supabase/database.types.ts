@@ -791,6 +791,7 @@ export type Database = {
           event_id: string
           full_name: string
           hospedaje: string
+          hospedaje_confirmado: boolean
           id: string
           province: string
           qr_token: string
@@ -812,6 +813,7 @@ export type Database = {
           event_id: string
           full_name: string
           hospedaje?: string
+          hospedaje_confirmado?: boolean
           id?: string
           province: string
           qr_token?: string
@@ -833,6 +835,7 @@ export type Database = {
           event_id?: string
           full_name?: string
           hospedaje?: string
+          hospedaje_confirmado?: boolean
           id?: string
           province?: string
           qr_token?: string
@@ -1111,9 +1114,14 @@ export type Database = {
         Args: { p_commission: string; p_event: string }
         Returns: Json
       }
+      get_lodging_confirmation_roster: { Args: { p_event: string }; Returns: Json }
       publish_schedule: {
         Args: { p_event: string; p_expected_active: string; p_release: string }
         Returns: undefined
+      }
+      set_lodging_confirmation: {
+        Args: { p_confirmed: boolean; p_event: string; p_participant: string }
+        Returns: boolean
       }
       register_participant: {
         Args: {
