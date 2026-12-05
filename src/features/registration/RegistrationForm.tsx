@@ -266,7 +266,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
               />
             </label>
             <label>
-              Cobertura
+               Red Apostólica/ Denominación
               <input required name="cobertura" minLength={1} maxLength={150} />
             </label>
             <label>
