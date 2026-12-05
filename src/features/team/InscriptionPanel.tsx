@@ -24,10 +24,11 @@ const maskedIdentity = (value) => {
 
 export default function InscriptionPanel() {
   const access = useTeamAccess();
+  const coordinator = !!access.value?.coordinator;
   const isAdmin = canEditRegistrationPrices(access.value);
   const isOps = !!access.value?.inscriptionOps;
   const canOperate = isAdmin || isOps;
-  const canAccess = isAdmin || isOps;
+  const canAccess = coordinator || isAdmin || isOps;
   const [tab, setTab] = useState(isOps ? 'puerta' : 'lista');
   const [q, setQ] = useState('');
   const [filterProvince, setFilterProvince] = useState('');
@@ -61,6 +62,9 @@ export default function InscriptionPanel() {
         if (error) throw error;
         rows.push(...(page || []));
         if (!page || page.length < 500) break;
+      }
+      if (access.value.coordinator) {
+        return {ev: {id: eventId}, rows, settings: null, priceConfigSchemaAvailable: false};
       }
       const settingsFields = 'vip_used,price_local,price_general,price_vip,price_raifd';
       const configuredFields = `${settingsFields},price_local_configured,price_general_configured,price_raifd_configured,price_vip_configured`;
@@ -217,7 +221,9 @@ export default function InscriptionPanel() {
   return (
     <main className="page">
       <Heading title="Comisión inscripción">
-        {isAdmin && isOps
+        {coordinator
+          ? 'Coordinación: vista de solo lectura.'
+          : isAdmin && isOps
           ? 'Admin + operaciones'
           : isAdmin
             ? 'Admin: control completo de Inscripción'
@@ -226,7 +232,7 @@ export default function InscriptionPanel() {
       <BrandActivity active={busy||data.loading} label={busy?busyLabel:(data.value?'Actualizando inscripción…':'Cargando inscripción…')}/>
 
       <div className="row mb-4" style={{gap: 8, flexWrap: 'wrap'}}>
-        {(isAdmin || isOps) && (
+        {(coordinator || isAdmin || isOps) && (
           <button type="button" className="btn btn-secondary" onClick={() => setTab('lista')}>
             Listado / filtros
           </button>
@@ -249,7 +255,7 @@ export default function InscriptionPanel() {
         <button type="button" className="btn btn-secondary" onClick={() => data.refresh()} disabled={busy}>
           Actualizar
         </button>
-        {canAccess && <Link className="btn btn-secondary" to="/equipo/inscripcion-qr">Revisión QR (bloqueada)</Link>}
+        {canAccess && !coordinator && <Link className="btn btn-secondary" to="/equipo/inscripcion-qr">Revisión QR (bloqueada)</Link>}
       </div>
 
       <div className="grid-cards mb-4">
@@ -423,7 +429,7 @@ export default function InscriptionPanel() {
 
       {tab === 'alta' && canOperate && (
         <div className="stack">
-          <p className="muted">Es el mismo formulario público, con exactamente los mismos campos y opciones. En público se registra a una sola persona y luego se muestra su pase.</p>
+          <p className="muted">El formulario público no muestra Servicios ni Venta de alimento. Esas opciones de Local solo aparecen en Inscripción y se guardan con la persona registrada desde aquí.</p>
           <p className="muted">Cada envío crea una persona y su propio QR. No hay límite global de personas; una C.I. repetida se rechaza sin devolver el pase anterior.</p>
           <RegistrationForm mode="team" />
         </div>

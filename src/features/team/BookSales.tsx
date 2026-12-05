@@ -37,9 +37,12 @@ const dayKey = (iso: string) =>
 
 export default function BookSales() {
   const access = useTeamAccess();
-  const isAdmin = !!(access.value?.booksAdmin || access.value?.coordinator);
-  const canSell = !!(access.value?.booksSell || access.value?.booksAdmin || access.value?.coordinator);
+  const coordinator = !!access.value?.coordinator;
+  const isAdmin = !!(!coordinator && access.value?.booksAdmin);
+  const canSell = !!(!coordinator && (access.value?.booksSell || access.value?.booksAdmin));
+  const canRead = !!(coordinator || isAdmin || canSell);
   const [tab, setTab] = useState<'vender' | 'admin' | 'resumen'>('vender');
+  const visibleTab = coordinator ? 'resumen' : tab;
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -208,7 +211,7 @@ export default function BookSales() {
     );
   }
 
-  if (access.value && !isAdmin && !canSell) {
+  if (access.value && !canRead) {
     return (
       <main className="page">
         <p role="alert">Tu cuenta de equipo no tiene acceso a venta de libros.</p>
@@ -219,11 +222,13 @@ export default function BookSales() {
   return (
     <main className="page">
       <Heading title="Venta de libros">
-        {isAdmin && canSell
-          ? 'Admin e inventario + punto de venta.'
-          : isAdmin
-            ? 'Solo administración de inventario.'
-            : 'Punto de venta: descontar stock y recaudar.'}
+        {coordinator
+          ? 'Coordinación: consulta de solo lectura.'
+          : isAdmin && canSell
+            ? 'Admin e inventario + punto de venta.'
+            : isAdmin
+              ? 'Solo administración de inventario.'
+              : 'Punto de venta: descontar stock y recaudar.'}
       </Heading>
       <BrandActivity active={busy||data.loading} label={busy?'Guardando venta o inventario…':data.value?'Actualizando datos de libros…':'Cargando datos de libros…'}/>
 
@@ -233,11 +238,11 @@ export default function BookSales() {
             Vender
           </button>
         )}
-        <button type="button" className="btn btn-secondary" aria-pressed={tab === 'resumen'} onClick={() => setTab('resumen')}>
+        <button type="button" className="btn btn-secondary" aria-pressed={visibleTab === 'resumen'} onClick={() => setTab('resumen')}>
           Resumen
         </button>
         {isAdmin && (
-          <button type="button" className="btn btn-secondary" aria-pressed={tab === 'admin'} onClick={() => setTab('admin')}>
+          <button type="button" className="btn btn-secondary" aria-pressed={visibleTab === 'admin'} onClick={() => setTab('admin')}>
             Admin inventario
           </button>
         )}
@@ -267,7 +272,7 @@ export default function BookSales() {
       {status && <p role="status">{status}</p>}
       {data.error && <p role="alert">{data.error}</p>}
 
-      {tab === 'vender' && canSell && (
+      {visibleTab === 'vender' && canSell && (
         <Card>
           <h2>Registrar venta</h2>
           <form className="stack" onSubmit={sell}>
@@ -332,7 +337,7 @@ export default function BookSales() {
         </Card>
       )}
 
-      {tab === 'resumen' && (
+      {visibleTab === 'resumen' && (
         <Card>
           <h2>Ventas recientes</h2>
           <div className="table-wrap">
@@ -369,7 +374,7 @@ export default function BookSales() {
         </Card>
       )}
 
-      {tab === 'admin' && isAdmin && (
+      {visibleTab === 'admin' && isAdmin && (
         <Card>
           <h2>Admin — agregar libro</h2>
           <form className="stack" onSubmit={addBook}>

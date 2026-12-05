@@ -166,7 +166,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
         p_requested_type: type,
         p_consent_version: cfg.value.ev.privacy_version,
         p_hospedaje: hospedaje,
-        ...registrationOriginPayload(originKind, localActivities),
+        ...registrationOriginPayload(originKind, localActivities, mode),
       };
 
       const {data: sessionData, error: sessionError} = await sb.auth.getSession();
@@ -367,7 +367,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
               </label>
             </fieldset>
             <fieldset className="stack registration-choice-set" aria-describedby="origin-help">
-              <legend>Procedencia</legend>
+              <legend>Red Apostólica/ Denominación</legend>
               {REGISTRATION_ORIGINS.map(({value, label}) => (
                 <label className="check-label registration-choice" key={value}>
                   <input
@@ -383,7 +383,7 @@ export default function RegistrationForm({mode = 'public'}: RegistrationFormProp
               ))}
             </fieldset>
             <p className="muted" id="origin-help">{originHint}</p>
-            {originKind === 'iglesia_local' && (
+            {mode === 'team' && originKind === 'iglesia_local' && (
               <fieldset className="stack registration-choice-set">
                 <legend>Opciones para Local</legend>
                 <label className="check-label registration-choice">

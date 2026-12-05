@@ -10,8 +10,9 @@ const money = (n) => new Intl.NumberFormat('es-CU', {maximumFractionDigits: 2}).
 
 export default function FinancePanel() {
   const access = useTeamAccess();
-  const isAdmin = !!(access.value?.financeAdmin || access.value?.coordinator);
-  const canView = !!(access.value?.financeAdmin || access.value?.financeOps || access.value?.coordinator);
+  const coordinator = !!access.value?.coordinator;
+  const isAdmin = !!(!coordinator && access.value?.financeAdmin);
+  const canView = !!(coordinator || access.value?.financeAdmin || access.value?.financeOps);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -97,6 +98,7 @@ export default function FinancePanel() {
       <Heading title="Comisión finanzas">
         Importes esperados de inscripción confirmada, ventas de libros e importes registrados de impartidores, en conceptos separados.
       </Heading>
+      {coordinator && <p className="muted">Coordinación: consulta de solo lectura.</p>}
       <BrandActivity active={busy||data.loading} label={busy?'Guardando impartidor…':data.value?'Actualizando finanzas…':'Cargando finanzas…'}/>
 
       <div className="grid-cards mb-4">

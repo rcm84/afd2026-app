@@ -7,8 +7,8 @@ const participants = await readFile(new URL('../src/features/team/TeamParticipan
 const app = await readFile(new URL('../src/app/App.tsx', import.meta.url), 'utf8');
 const team = await readFile(new URL('../src/features/commissions/RealTeam.tsx', import.meta.url), 'utf8');
 
-test('Inscription admin and ops have a visible Participants link and are allowed by its page guard', () => {
-  assert.match(access, /if\(a\.inscriptionAdmin\|\|a\.inscriptionOps\) links\.push\(\['\/equipo\/participantes','Participantes'\]\)/);
+test('Inscription admin, ops and Coordinación have a visible read-only Participants link', () => {
+  assert.match(access, /if\(a\.coordinator\|\|a\.inscriptionAdmin\|\|a\.inscriptionOps\) links\.push\(\['\/equipo\/participantes','Participantes'\]\)/);
   assert.match(participants, /a\.coordinator\|\|a\.inscriptionAdmin\|\|a\.inscriptionOps\|\|a\.commissions\.some\(c=>c\.scope==='registration'\)/);
   assert.ok(app.includes('<Route path="/equipo/participantes" element={<TeamParticipants/>}/>'));
 });

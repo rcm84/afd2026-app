@@ -26,12 +26,12 @@ export async function teamAccess(){
   }
  }
  const scopes=new Set(commissions.map(c=>c.scope));
- const booksAdmin=coordinator||scopes.has('books_admin');
- const booksSell=coordinator||scopes.has('books_sell');
+ const booksAdmin=!coordinator&&scopes.has('books_admin');
+ const booksSell=!coordinator&&scopes.has('books_sell');
  const inscriptionAdmin=!coordinator&&scopes.has('inscription_admin');
  const inscriptionOps=!coordinator&&scopes.has('inscription_ops');
- const financeAdmin=coordinator||scopes.has('finance_admin');
- const financeOps=coordinator||scopes.has('finance_ops');
+ const financeAdmin=!coordinator&&scopes.has('finance_admin');
+ const financeOps=!coordinator&&scopes.has('finance_ops');
  const specialized=new Set(['books_admin','books_sell','inscription_admin','inscription_ops','finance_admin','finance_ops','raifd']);
  const onlySpecialized=!coordinator&&[...scopes].every(s=>specialized.has(s));
  return {
@@ -48,10 +48,10 @@ export function PanelLinks(){
  if(!a||error)return null;
  const links=[];
  if(a.coordinator||a.financeAdmin||a.commissions.some(c=>c.scope==='lodging')) links.push(['/equipo/hospedaje','Hospedaje']);
- if(a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/participantes','Participantes']);
- if(a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/inscripcion-comision','Inscripción']);
- if(a.booksAdmin||a.booksSell) links.push(['/equipo/venta-libros','Venta de libros']);
- if(a.financeAdmin||a.financeOps) links.push(['/equipo/finanzas','Finanzas']);
+ if(a.coordinator||a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/participantes','Participantes']);
+ if(a.coordinator||a.inscriptionAdmin||a.inscriptionOps) links.push(['/equipo/inscripcion-comision','Inscripción']);
+ if(a.coordinator||a.booksAdmin||a.booksSell) links.push(['/equipo/venta-libros','Venta de libros']);
+ if(a.coordinator||a.financeAdmin||a.financeOps) links.push(['/equipo/finanzas','Finanzas']);
  if(a.coordinator||a.commissions.some(c=>c.scope==='raifd')) links.push(['/equipo/raifd','RAIFD']);
  return <nav className="nav" aria-label="Paneles operativos">{links.map(([p,label])=><Link key={p} to={p}>{label}</Link>)}</nav>;
 }

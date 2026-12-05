@@ -91,8 +91,10 @@ test('el máximo VIP es 100 fijo; el agotamiento solo bloquea la asignación VIP
 
 test('altas sin tope global y atributos local se validan sin poner el directorio en la UI', () => {
   assert.match(migration, /local_activities text\[\] NOT NULL DEFAULT ARRAY\[\]::text\[\]/);
-  assert.match(registrationForm, /registrationOriginPayload\(originKind, localActivities\)/);
-  assert.match(originHelper, /p_local_activities: originKind === 'iglesia_local'/);
+  assert.match(registrationForm, /registrationOriginPayload\(originKind, localActivities, mode\)/);
+  assert.match(registrationForm, /mode === 'team' && originKind === 'iglesia_local'/);
+  assert.match(originHelper, /includeLocalActivities \? \[\.\.\.new Set\(localActivities\)\] : \[\]/);
+  assert.match(originHelper, /mode === 'team' && originKind === 'iglesia_local'/);
   assert.match(registrationForm, /localActivities/);
   assert.match(inscriptionPanel, /No hay límite global de personas/);
   assert.doesNotMatch(raifdPanel + registrationForm, /José Ramón González|Anya Cedeño Rasua|Yailenis González Lobelles/);

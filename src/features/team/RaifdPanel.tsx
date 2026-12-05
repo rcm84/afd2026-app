@@ -33,7 +33,7 @@ export default function RaifdPanel() {
   const access = useTeamAccess();
   const allowed = !!(
     access.value &&
-    access.value.commissions.some((commission) => commission.scope === 'raifd')
+    (access.value.coordinator || access.value.commissions.some((commission) => commission.scope === 'raifd'))
   );
   const canRead = allowed && !access.error;
 
@@ -77,7 +77,7 @@ export default function RaifdPanel() {
   return (
     <main className="page stack">
       <Heading title="Comisión RAIFD">
-        Reporte obtenido y cotejado en el servidor. Solo una membresía activa de la comisión RAIFD puede consultar los nombres.
+        Reporte de solo lectura cotejado en el servidor. Lo consultan las membresías de RAIFD y Coordinación activa del evento.
       </Heading>
       <BrandActivity active={data.loading} label={report?'Actualizando reporte RAIFD…':'Cargando reporte RAIFD…'}/>
       {data.error && <Card><p role="alert">No se pudo cargar el reporte del servidor: {msg(data.error)}. No se muestra información guardada anteriormente.</p></Card>}
