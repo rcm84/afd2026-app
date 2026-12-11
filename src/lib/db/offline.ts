@@ -10,11 +10,41 @@ class AfdDB extends Dexie{
  constructor(){super('afd-real-v1');this.version(1).stores({manifests:'key,owner',ops:'id,scope,&[scope+token],[scope+state]',cache:'key',scopes:'key,owner'});}
 }
 export const db=new AfdDB();
-const OWNER='afd-local-owner-v1'; const SCOPE='afd-selected-scope-v1';
+const OWNER='afd-local-owner-v1';
+const LEGACY_SCOPE='afd-selected-scope-v1';
+const scopeStorageKey=(id:string)=>`${LEGACY_SCOPE}:${id}`;
 export const owner=()=>localStorage.getItem(OWNER);
-export const scopeKey=()=>localStorage.getItem(SCOPE);
-export function rememberOwner(id:string){if(owner()!==id)localStorage.removeItem(SCOPE);localStorage.setItem(OWNER,id);}
-export function selectScope(id:string){localStorage.setItem(SCOPE,id);}
+export const scopeKey=()=>{const id=owner();return id?localStorage.getItem(scopeStorageKey(id))??localStorage.getItem(LEGACY_SCOPE):null;};
+function migrateLegacyScope(id:string){
+ const legacy=localStorage.getItem(LEGACY_SCOPE);
+ if(legacy&&!localStorage.getItem(scopeStorageKey(id)))localStorage.setItem(scopeStorageKey(id),legacy);
+ if(legacy)localStorage.removeItem(LEGACY_SCOPE);
+}
+export function rememberOwner(id:string){
+ const previous=owner();
+ if(previous)migrateLegacyScope(previous);
+ else migrateLegacyScope(id);
+ localStorage.setItem(OWNER,id);
+}
+export function selectScope(id:string){
+ const activeOwner=owner();
+ if(!activeOwner)throw Error('Inicia sesión antes de seleccionar un dispositivo.');
+ localStorage.setItem(scopeStorageKey(activeOwner),id);
+}
+export async function accountQueueSummary(id:string){
+ const scopes=await db.scopes.where('owner').equals(id).primaryKeys();
+ const operations=scopes.length?await db.ops.where('scope').anyOf(scopes).toArray():[];
+ return operations.reduce((summary,operation)=>{
+  if(operation.owner===id&&operation.state==='pending')summary.pending++;
+  if(operation.owner===id&&operation.state==='review')summary.review++;
+  return summary;
+ },{pending:0,review:0});
+}
+export function releaseOwnerForAccountSwitch(id:string){
+ if(owner()!==id)throw Error('La cuenta activa cambió; vuelve a cargar la página.');
+ migrateLegacyScope(id);
+ localStorage.removeItem(OWNER);
+}
 export async function clearPrivate(id:string){
  await db.transaction('rw',db.manifests,db.ops,db.scopes,db.cache,async()=>{
   const scopes=await db.scopes.where('owner').equals(id).primaryKeys();
@@ -22,6 +52,8 @@ export async function clearPrivate(id:string){
   await db.manifests.where('owner').equals(id).delete();await db.scopes.where('owner').equals(id).delete();
   await db.cache.filter(x=>x.key.startsWith(`private:${id}:`)).delete();
  });
- localStorage.removeItem(OWNER);localStorage.removeItem(SCOPE);
+ localStorage.removeItem(scopeStorageKey(id));
+ if(owner()===id)localStorage.removeItem(LEGACY_SCOPE);
+ localStorage.removeItem(OWNER);
 }
 export async function store(key:string,value:unknown){await db.cache.put({key,value,at:new Date().toISOString()});}
